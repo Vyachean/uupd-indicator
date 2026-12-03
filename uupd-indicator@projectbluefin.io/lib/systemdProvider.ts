@@ -70,7 +70,7 @@ const StateProvider = GObject.registerClass(
     declare connect: GObject.SignalMethods<this, StateProviderSignals>["connect"];
     declare connect_after: GObject.SignalMethods<this, StateProviderSignals>["connect_after"];
     declare emit: GObject.SignalMethods<this, StateProviderSignals>["emit"];
-    protected _state: ExtensionState = createInitialState();
+    declare protected _state: ExtensionState;
 
     override _init(): void {
       super._init();
@@ -112,13 +112,13 @@ const StateProvider = GObject.registerClass(
 
 export const SystemdUupdStateProvider = GObject.registerClass(
   class SystemdUupdStateProvider extends StateProvider {
-    private _destroyed = false;
-    private _initCancellable: Gio.Cancellable | null = null;
-    private _timerUnitProxy: Gio.DBusProxy | null = null;
-    private _timerTypeProxy: Gio.DBusProxy | null = null;
-    private _serviceUnitProxy: Gio.DBusProxy | null = null;
-    private _serviceTypeProxy: Gio.DBusProxy | null = null;
-    private _proxySignalIds: Array<{ proxy: Gio.DBusProxy; id: number }> = [];
+    declare private _destroyed: boolean;
+    declare private _initCancellable: Gio.Cancellable | null;
+    declare private _timerUnitProxy: Gio.DBusProxy | null;
+    declare private _timerTypeProxy: Gio.DBusProxy | null;
+    declare private _serviceUnitProxy: Gio.DBusProxy | null;
+    declare private _serviceTypeProxy: Gio.DBusProxy | null;
+    declare private _proxySignalIds: Array<{ proxy: Gio.DBusProxy; id: number }>;
 
     override _init(): void {
       super._init();

@@ -90,22 +90,22 @@ export const UupdIndicator = GObject.registerClass(
     GTypeName: "UupdIndicator",
   },
   class UupdIndicator extends PanelMenu.Button {
-    private _destroyed = false;
-    private _provider: StateProviderLike | null = null;
-    private _providerChangedId: number | null = null;
-    private _settings: SettingsFacade | null = null;
-    private _settingsChangedId = 0;
-    private _settingsShowRebootRequiredChangedId = 0;
-    private _pulseDirection = -1;
-    private _pulseOpacity = 255;
-    private _iconAnimation: number | null = null;
-    private _dismissedFailedState = false;
-    private _lastObservedServiceState: string | null = null;
-    private _icon!: St.Icon;
-    private _titleItem!: PopupMenu.PopupMenuItem;
-    private _rows!: Record<string, ReturnType<typeof createValueRow>>;
-    private _hintRow!: ReturnType<typeof createTextRow>;
-    private _dismissItem!: PopupMenu.PopupMenuItem;
+    declare private _destroyed: boolean;
+    declare private _provider: StateProviderLike | null;
+    declare private _providerChangedId: number | null;
+    declare private _settings: SettingsFacade | null;
+    declare private _settingsChangedId: number;
+    declare private _settingsShowRebootRequiredChangedId: number;
+    declare private _pulseDirection: number;
+    declare private _pulseOpacity: number;
+    declare private _iconAnimation: number | null;
+    declare private _dismissedFailedState: boolean;
+    declare private _lastObservedServiceState: string | null;
+    declare private _icon: St.Icon;
+    declare private _titleItem: PopupMenu.PopupMenuItem;
+    declare private _rows: Record<string, ReturnType<typeof createValueRow>>;
+    declare private _hintRow: ReturnType<typeof createTextRow>;
+    declare private _dismissItem: PopupMenu.PopupMenuItem;
 
     override _init(
       optionsOrAlignment: Partial<PanelMenu.Button.ConstructorProps> | number = 0.0,
