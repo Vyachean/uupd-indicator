@@ -19,12 +19,28 @@ import {
 import {
   createInitialState,
   deriveIndicatorState,
-  formatServiceStateLabel,
+  type ExtensionState,
+  type DerivedIndicatorState,
 } from "./state.js";
-import {
-  FakeUupdStateProvider,
-  SystemdUupdStateProvider,
-} from "./systemdProvider.js";
+import type { StateProviderLike } from "./systemdProvider.js";
+import type { SettingsFacade } from "./settings.js";
+
+function formatServiceStateLabel(activeState: string | null, subState: string | null): string {
+  if (!activeState)
+    return _("Unknown");
+
+  const labels: Record<string, string> = {
+    active: _("Active"),
+    activating: _("Activating"),
+    inactive: _("Inactive"),
+    failed: _("Failed"),
+    deactivating: _("Stopping"),
+    maintenance: _("Maintenance"),
+    reloading: _("Reloading"),
+  };
+  const label = labels[activeState] ?? activeState;
+  return subState ? `${label} (${subState})` : label;
+}
 
 function createValueRow() {
   const item = new PopupMenu.PopupBaseMenuItem({
@@ -32,7 +48,6 @@ function createValueRow() {
     can_focus: false,
   });
   const box = new St.BoxLayout({
-    vertical: false,
     x_expand: true,
     y_align: Clutter.ActorAlign.CENTER,
   });
@@ -75,15 +90,38 @@ export const UupdIndicator = GObject.registerClass(
     GTypeName: "UupdIndicator",
   },
   class UupdIndicator extends PanelMenu.Button {
-    _init({ provider = new SystemdUupdStateProvider(), settings = null } = {}) {
-      super._init(0.0, _("Universal Blue Update Indicator"));
+    private _destroyed = false;
+    private _provider: StateProviderLike | null = null;
+    private _providerChangedId: number | null = null;
+    private _settings: SettingsFacade | null = null;
+    private _settingsChangedId = 0;
+    private _settingsShowRebootRequiredChangedId = 0;
+    private _pulseDirection = -1;
+    private _pulseOpacity = 255;
+    private _iconAnimation: number | null = null;
+    private _dismissedFailedState = false;
+    private _lastObservedServiceState: string | null = null;
+    private _icon!: St.Icon;
+    private _titleItem!: PopupMenu.PopupMenuItem;
+    private _rows!: Record<string, ReturnType<typeof createValueRow>>;
+    private _hintRow!: ReturnType<typeof createTextRow>;
+    private _dismissItem!: PopupMenu.PopupMenuItem;
+
+    override _init(
+      optionsOrAlignment: Partial<PanelMenu.Button.ConstructorProps> | number = 0.0,
+      nameText = _("Universal Blue Update Indicator"),
+      dontCreateMenu = false,
+    ): void {
+      if (typeof optionsOrAlignment === "number")
+        super._init(optionsOrAlignment, nameText, dontCreateMenu);
+      else
+        super._init(0.0, _("Universal Blue Update Indicator"));
       this._destroyed = false;
       this._provider = null;
       this._providerChangedId = null;
-      this._settings = settings;
+      this._settings = null;
       this._settingsChangedId = 0;
       this._settingsShowRebootRequiredChangedId = 0;
-      this._testProvider = null;
       this._pulseDirection = -1;
       this._pulseOpacity = 255;
       this._iconAnimation = null;
@@ -101,9 +139,10 @@ export const UupdIndicator = GObject.registerClass(
         can_focus: false,
       });
       this._titleItem.setSensitive(false);
-      this.menu.addMenuItem(this._titleItem);
+      const menu = this.menu as PopupMenu.PopupMenu;
+      menu.addMenuItem(this._titleItem);
 
-      this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+      menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
       this._rows = {
         state: createValueRow(),
@@ -119,30 +158,31 @@ export const UupdIndicator = GObject.registerClass(
         lastChecked: createValueRow(),
       };
 
-      for (const row of Object.values(this._rows)) {
+      for (const row of Object.values(this._rows) as Array<ReturnType<typeof createValueRow>>) {
         row.item.setSensitive(false);
-        this.menu.addMenuItem(row.item);
+        menu.addMenuItem(row.item);
       }
 
       this._hintRow = createTextRow();
       this._hintRow.item.setSensitive(false);
-      this.menu.addMenuItem(this._hintRow.item);
+      menu.addMenuItem(this._hintRow.item);
 
       this._dismissItem = new PopupMenu.PopupMenuItem(_("Dismiss"));
       this._dismissItem.connect("activate", () => {
         this._dismissedFailedState = true;
         this._updateIndicatorState();
       });
-      this.menu.addMenuItem(this._dismissItem);
+      menu.addMenuItem(this._dismissItem);
 
       this.hide();
-      this._connectSettings();
-      this._setProvider(provider);
     }
 
-    _connectSettings() {
-      if (!this._settings?.connect)
-        return;
+    setSettings(settings: SettingsFacade): void {
+      if (this._settingsChangedId)
+        this._settings?.disconnect(this._settingsChangedId);
+      if (this._settingsShowRebootRequiredChangedId)
+        this._settings?.disconnect(this._settingsShowRebootRequiredChangedId);
+      this._settings = settings;
 
       this._settingsChangedId = this._settings.connect(
         "changed::visibility-mode",
@@ -152,49 +192,25 @@ export const UupdIndicator = GObject.registerClass(
         "changed::show-reboot-required",
         () => this._updateIndicatorState()
       );
+      this._updateIndicatorState();
     }
 
-    _setProvider(provider) {
+    /*
+     * The provider's start/stop lifecycle is owned by the extension. This method only
+     * changes the signal subscription used to render its current state.
+     */
+    setProvider(provider: StateProviderLike): void {
       if (this._providerChangedId && this._provider) {
         this._provider.disconnect(this._providerChangedId);
         this._providerChangedId = null;
       }
 
-      this._provider?.destroy();
       this._provider = provider;
       this._providerChangedId = this._provider.connect(
         "state-changed",
         () => this._updateIndicatorState()
       );
-      this._provider.start();
       this._updateIndicatorState();
-    }
-
-    setStateForTesting(nextState) {
-      if (!this._testProvider) {
-        this._testProvider = new FakeUupdStateProvider();
-        this._setProvider(this._testProvider);
-      }
-
-      this._testProvider.setState(nextState);
-    }
-
-    setVisibilityModeForTesting(mode) {
-      this._settings?.setVisibilityMode?.(mode);
-      this._updateIndicatorState();
-    }
-
-    setShowRebootRequiredForTesting(enabled) {
-      this._settings?.setShowRebootRequired?.(enabled);
-      this._updateIndicatorState();
-    }
-
-    clearTestState() {
-      if (!this._testProvider)
-        return;
-
-      this._testProvider = null;
-      this._setProvider(new SystemdUupdStateProvider());
     }
 
     _startIconAnimation() {
@@ -235,7 +251,7 @@ export const UupdIndicator = GObject.registerClass(
         this._icon.opacity = 255;
     }
 
-    _setRowVisible(row, label, value) {
+    _setRowVisible(row: ReturnType<typeof createValueRow>, label: string, value: string | number | null | undefined): void {
       const visible = value !== null && value !== undefined && value !== "";
       row.label.text = label;
       row.value.text = visible ? String(value) : "";
@@ -251,7 +267,7 @@ export const UupdIndicator = GObject.registerClass(
       this._dismissItem.visible = false;
     }
 
-    _updateIdlePopup(state, derivedState) {
+    _updateIdlePopup(state: ExtensionState, derivedState: DerivedIndicatorState): void {
       const { status, automaticUpdates, nextCheck } = this._rows;
 
       this._titleItem.label.text = _("Universal Blue Update Indicator");
@@ -268,7 +284,7 @@ export const UupdIndicator = GObject.registerClass(
       );
     }
 
-    _updateRebootRequiredPopup(state) {
+    _updateRebootRequiredPopup(state: ExtensionState): void {
       const { status, source, lastChecked } = this._rows;
 
       this._titleItem.label.text = _("Restart required");
@@ -283,7 +299,7 @@ export const UupdIndicator = GObject.registerClass(
       );
     }
 
-    _updateUpdatingPopup(state, derivedState) {
+    _updateUpdatingPopup(state: ExtensionState, derivedState: DerivedIndicatorState): void {
       const { status, elapsed, automaticUpdates } = this._rows;
 
       this._titleItem.label.text = _("System update in progress");
@@ -304,7 +320,7 @@ export const UupdIndicator = GObject.registerClass(
       );
     }
 
-    _updateFailedPopup(state) {
+    _updateFailedPopup(state: ExtensionState): void {
       const { state: serviceState, serviceResult, exitStatus, lastRun } = this._rows;
 
       this._titleItem.label.text = _("Automatic update failed");
@@ -330,7 +346,7 @@ export const UupdIndicator = GObject.registerClass(
       this._dismissItem.visible = true;
     }
 
-    _updatePopup(state, derivedState) {
+    _updatePopup(state: ExtensionState, derivedState: DerivedIndicatorState): void {
       this._hideAllPopupRows();
 
       if (derivedState.mode === "failed") {
@@ -351,7 +367,7 @@ export const UupdIndicator = GObject.registerClass(
       this._updateIdlePopup(state, derivedState);
     }
 
-    _updateSessionSignals(state) {
+    _updateSessionSignals(state: ExtensionState): void {
       const currentState = state.serviceActiveState ?? state.serviceState ?? null;
       const previousState = this._lastObservedServiceState;
 
@@ -361,7 +377,7 @@ export const UupdIndicator = GObject.registerClass(
       this._lastObservedServiceState = currentState;
     }
 
-    _updateIndicatorState() {
+    _updateIndicatorState(): void {
       if (this._destroyed)
         return;
 
@@ -391,7 +407,7 @@ export const UupdIndicator = GObject.registerClass(
         this._stopIconAnimation();
     }
 
-    destroy() {
+    override destroy(): void {
       this._destroyed = true;
       this._stopIconAnimation();
 
@@ -410,9 +426,7 @@ export const UupdIndicator = GObject.registerClass(
         this._settingsShowRebootRequiredChangedId = 0;
       }
 
-      this._provider?.destroy();
       this._provider = null;
-      this._testProvider = null;
       this._settings = null;
       super.destroy();
     }

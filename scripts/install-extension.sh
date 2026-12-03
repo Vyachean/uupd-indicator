@@ -4,116 +4,111 @@ set -euo pipefail
 UUID="uupd-indicator@projectbluefin.io"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
-EXPECTED_ROOT="$REPO_ROOT"
-SOURCE_DIR="$REPO_ROOT/$UUID"
+SOURCE_DIR="$REPO_ROOT/dist/$UUID"
 XDG_DATA_HOME_VALUE="${XDG_DATA_HOME:-$HOME/.local/share}"
 EXTENSIONS_DIR="$XDG_DATA_HOME_VALUE/gnome-shell/extensions"
 TARGET_DIR="$EXTENSIONS_DIR/$UUID"
 ACTION="${1:-install}"
+STAGED_DIR=""
+BACKUP_DIR=""
+WAS_ENABLED=0
 
 fail() {
   printf 'ERROR: %s\n' "$*" >&2
   exit 1
 }
 
-info() {
-  printf '%s\n' "$*"
+cleanup() {
+  local status=$?
+  if [ -n "$STAGED_DIR" ] && [ -d "$STAGED_DIR" ]; then
+    rm -rf -- "$STAGED_DIR"
+  fi
+  if [ -n "$BACKUP_DIR" ] && [ -d "$BACKUP_DIR" ]; then
+    if [ "$status" -ne 0 ]; then
+      rm -rf -- "$TARGET_DIR"
+      mv -- "$BACKUP_DIR" "$TARGET_DIR"
+      if [ "$WAS_ENABLED" = 1 ] && has_gnome_extensions; then
+        gnome-extensions enable "$UUID" >/dev/null 2>&1 || true
+      fi
+    elif [ ! -e "$TARGET_DIR" ]; then
+      mv -- "$BACKUP_DIR" "$TARGET_DIR"
+    else
+      rm -rf -- "$BACKUP_DIR"
+    fi
+  fi
+  exit "$status"
 }
 
 require_repo_root() {
   local current_dir
   current_dir="$(pwd -P)"
-
-  if [ "$current_dir" != "$EXPECTED_ROOT" ]; then
-    fail "run this command from the repository root: $EXPECTED_ROOT"
-  fi
-
-  [ -d "$SOURCE_DIR" ] || fail "extension directory was not found: $SOURCE_DIR"
-  [ -f "$SOURCE_DIR/metadata.json" ] || fail "metadata.json was not found in $SOURCE_DIR"
+  [ "$current_dir" = "$REPO_ROOT" ] || fail "run this command from the repository root: $REPO_ROOT"
+  [ -f "$REPO_ROOT/package.json" ] || fail "package.json not found; cannot build extension"
 }
 
-copy_extension_files() {
-  mkdir -p "$EXTENSIONS_DIR"
-  rm -rf "$TARGET_DIR"
-  mkdir -p "$TARGET_DIR"
-  cp -a "$SOURCE_DIR/." "$TARGET_DIR/"
+build_extension() {
+  printf '==> Build extension into dist/%s\n' "$UUID"
+  npm run build
+  [ -d "$SOURCE_DIR" ] || fail "build succeeded but staged extension directory is missing: $SOURCE_DIR"
+  [ -f "$SOURCE_DIR/metadata.json" ] || fail "staged metadata.json is missing: $SOURCE_DIR/metadata.json"
+  python3 - "$SOURCE_DIR/metadata.json" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    metadata = json.load(f)
+if metadata.get("uuid") != "uupd-indicator@projectbluefin.io":
+    raise SystemExit("staged metadata UUID does not match expected extension")
+PY
 }
 
-compile_schemas_if_present() {
-  local schema_dir="$TARGET_DIR/schemas"
-
-  [ -d "$schema_dir" ] || return 0
-
-  if ! command -v glib-compile-schemas >/dev/null 2>&1; then
-    fail "glib-compile-schemas is required to compile extension schemas in $schema_dir"
-  fi
-
-  if ! glib-compile-schemas "$schema_dir"; then
-    fail "failed to compile GSettings schemas in $schema_dir"
-  fi
-}
-
-has_gnome_extensions() {
-  command -v gnome-extensions >/dev/null 2>&1
-}
+has_gnome_extensions() { command -v gnome-extensions >/dev/null 2>&1; }
 
 enable_extension() {
-  local summary_verb="$1"
-
   if ! has_gnome_extensions; then
-    info "$summary_verb $UUID in $EXTENSIONS_DIR."
-    info "ERROR: gnome-extensions command was not found."
-    info "Install GNOME Shell extension tools or run this on a GNOME system."
-    info "If GNOME Shell does not detect the extension immediately, log out and log back in."
-    exit 1
+    fail "gnome-extensions command was not found; install GNOME Shell extension tools or run this on a GNOME system"
   fi
+  gnome-extensions enable "$UUID" || fail "GNOME Shell could not enable $UUID; try logging out and back in"
+  printf 'Extension enabled. If the icon does not appear, log out and log back in.\n'
+}
 
-  if gnome-extensions enable "$UUID"; then
-    info "$summary_verb $UUID in $EXTENSIONS_DIR."
-    info "Extension enabled."
-    info "If the icon does not appear, log out and log back in."
-    return 0
+prepare_installed_copy() {
+  mkdir -p -- "$EXTENSIONS_DIR"
+  STAGED_DIR="$(mktemp -d "$EXTENSIONS_DIR/.${UUID}.new.XXXXXX")"
+  cp -a "$SOURCE_DIR/." "$STAGED_DIR/"
+  if [ -d "$STAGED_DIR/schemas" ]; then
+    command -v glib-compile-schemas >/dev/null 2>&1 || fail "glib-compile-schemas is required to compile extension schemas"
+    glib-compile-schemas --strict "$STAGED_DIR/schemas" || fail "failed to compile staged GSettings schemas"
   fi
+}
 
-  info "$summary_verb $UUID in $EXTENSIONS_DIR."
-  info "WARNING: GNOME Shell did not enable the extension automatically."
-  info "Try: gnome-extensions enable $UUID"
-  info "If GNOME Shell still does not detect it, log out and log back in."
-  exit 1
+replace_installed_copy() {
+  if [ -e "$TARGET_DIR" ]; then
+    BACKUP_DIR="$(mktemp -d "$EXTENSIONS_DIR/.${UUID}.old.XXXXXX")"
+    rmdir -- "$BACKUP_DIR"
+    mv -- "$TARGET_DIR" "$BACKUP_DIR"
+  fi
+  mv -- "$STAGED_DIR" "$TARGET_DIR"
+  STAGED_DIR=""
 }
 
 case "$ACTION" in
-  install)
+  install|update)
     require_repo_root
-    copy_extension_files
-    compile_schemas_if_present
-    enable_extension "Installed"
-    ;;
-  update)
-    require_repo_root
-    if has_gnome_extensions; then
-      if gnome-extensions disable "$UUID" >/dev/null 2>&1; then
-        :
+    build_extension
+    trap cleanup EXIT
+    prepare_installed_copy
+    if [ "$ACTION" = update ] && has_gnome_extensions; then
+      if gnome-extensions list --enabled 2>/dev/null | grep -Fxq "$UUID"; then
+        WAS_ENABLED=1
       fi
+      gnome-extensions disable "$UUID" >/dev/null 2>&1 || true
     fi
-    copy_extension_files
-    compile_schemas_if_present
-    enable_extension "Updated"
+    replace_installed_copy
+    enable_extension
     ;;
   enable)
     require_repo_root
     [ -d "$TARGET_DIR" ] || fail "extension is not installed in $TARGET_DIR"
-
-    if ! has_gnome_extensions; then
-      fail "gnome-extensions command was not found. Install GNOME Shell extension tools or run this on a GNOME system."
-    fi
-
-    if gnome-extensions enable "$UUID"; then
-      info "Extension enabled."
-      info "If the icon does not appear, log out and log back in."
-    else
-      fail "GNOME Shell could not enable $UUID. If the extension was just installed, try logging out and back in first."
-    fi
+    enable_extension
     ;;
   *)
     fail "unknown action: $ACTION"

@@ -16,7 +16,7 @@ import {
 } from "./lib/settings.js";
 
 export default class UupdIndicatorPreferences extends ExtensionPreferences {
-  fillPreferencesWindow(window) {
+  override async fillPreferencesWindow(window: Adw.PreferencesWindow): Promise<void> {
     const settings = createExtensionSettings(this);
     const visibilityOptions = [
       {
@@ -42,7 +42,7 @@ export default class UupdIndicatorPreferences extends ExtensionPreferences {
       model: Gtk.StringList.new(visibilityOptions.map(option => option.label)),
     });
 
-    const syncVisibilityRow = comboRow => {
+    const syncVisibilityRow = (comboRow: Adw.ComboRow): void => {
       const option = visibilityOptions[comboRow.selected] ?? visibilityOptions[0];
 
       comboRow.subtitle = option.subtitle;
@@ -63,7 +63,7 @@ export default class UupdIndicatorPreferences extends ExtensionPreferences {
     });
     let syncingRebootRow = false;
 
-    rebootRow.connect("notify::active", switchRow => {
+    rebootRow.connect("notify::active", (switchRow: Adw.SwitchRow) => {
       if (syncingRebootRow)
         return;
 

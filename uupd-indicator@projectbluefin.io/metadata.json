@@ -4,9 +4,8 @@
   "uuid": "uupd-indicator@projectbluefin.io",
   "url": "https://github.com/Vyachean/uupd-indicator",
   "settings-schema": "org.gnome.shell.extensions.uupd-indicator",
-  "version": 1,
+  "version": 2,
   "shell-version": [
-    "49",
-    "50"
+    "51"
   ]
 }

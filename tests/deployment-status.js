@@ -5,7 +5,7 @@ import {
   parseBootcJson,
   parseRpmOstreeJson,
   runCommandOutput,
-} from "../uupd-indicator@projectbluefin.io/lib/deploymentStatusProvider.js";
+} from "../dist/uupd-indicator@projectbluefin.io/lib/deploymentStatusProvider.js";
 
 function assert(condition, message) {
   if (!condition)

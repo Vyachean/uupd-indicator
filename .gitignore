@@ -14,9 +14,10 @@
 *~
 .DS_Store
 
-# Node modules (if using any build tools)
+# TypeScript build
 node_modules/
-package-lock.json
+dist/
+build-artifacts/
 
 # Temporary files
 *.tmp

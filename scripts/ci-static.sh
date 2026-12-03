@@ -3,37 +3,47 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
-
 cd "$REPO_ROOT"
 
-echo "==> Validate metadata JSON"
+echo "==> Verify GNOME Shell 51 build environment"
+shell_version="$(gnome-shell --version)"
+printf '%s\n' "$shell_version"
+[[ "$shell_version" =~ GNOME[[:space:]]Shell[[:space:]]51([.]|$) ]] || { echo "ERROR: CI requires GNOME Shell 51" >&2; exit 1; }
+
+echo "==> Validate source metadata JSON"
 python3 -m json.tool uupd-indicator@projectbluefin.io/metadata.json >/dev/null
 
-echo "==> Compile GSettings schemas"
-glib-compile-schemas uupd-indicator@projectbluefin.io/schemas
+echo "==> Typecheck and lint"
+npm run typecheck
+npm run lint
 
-echo "==> Run settings fallback test"
-gjs -m tests/settings-fallback.js
+echo "==> Build staged extension"
+npm run build
 
-echo "==> Run deployment status parser test"
-gjs -m tests/deployment-status.js
+echo "==> Compile GSettings schema"
+glib-compile-schemas dist/uupd-indicator@projectbluefin.io/schemas
 
-echo "==> Run coordinator test"
-gjs -m tests/coordinator.js
+echo "==> Run GJS unit tests against staged extension"
+for test in tests/settings-fallback.js tests/deployment-status.js tests/coordinator.js tests/state.js; do
+  [ -f "$test" ] || { echo "ERROR: required test is missing: $test" >&2; exit 1; }
+  gjs -m "$test"
+done
+
+echo "==> Test install and update transaction"
+bash scripts/test-install-extension.sh
 
 echo "==> Check shell scripts syntax"
 while IFS= read -r -d '' script; do
   bash -n "$script"
 done < <(find scripts -name '*.sh' -print0)
 
-echo "==> Reject debug and legacy symbols"
-if grep -R "console\.log\|_iconToggle\|GETTEXT_DOMAIN\|DBUS_MANAGER_INTERFACE" \
-    -n uupd-indicator@projectbluefin.io; then
-  echo "ERROR: unexpected debug or legacy symbol found"
+echo "==> Reject debug and legacy symbols in staged output"
+if grep -R "console\.log\|_iconToggle\|GETTEXT_DOMAIN\|DBUS_MANAGER_INTERFACE" -n dist/uupd-indicator@projectbluefin.io; then
+  echo "ERROR: unexpected debug or legacy symbol found" >&2
   exit 1
 fi
 
-echo "==> Pack extension zip"
-gnome-extensions pack uupd-indicator@projectbluefin.io --force
+echo "==> Build and verify GNOME extension archive"
+OUTPUT_DIR="$REPO_ROOT/build-artifacts" SKIP_BUILD=1 bash scripts/package-extension.sh
 
-echo "==> All static checks passed"
+echo "==> All CI checks passed"

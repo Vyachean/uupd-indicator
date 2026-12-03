@@ -12,15 +12,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  required-static:
+  required-gnome-51:
+    name: required / GNOME 51 build and package
     runs-on: ubuntu-latest
     container:
-      image: fedora:44
+      image: registry.fedoraproject.org/fedora:45
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Install required packages
+      - name: Install GNOME 51 and build tooling
         run: |
           dnf install -y \
             bash \
@@ -30,8 +31,21 @@ jobs:
             gjs \
             gnome-shell \
             grep \
+            nodejs \
+            npm \
             python3 \
             tar
 
-      - name: Run static checks
+      - name: Install pinned JavaScript tooling
+        run: npm ci
+
+      - name: Run required checks and package extension
         run: ./scripts/ci-static.sh
+
+      - name: Upload installable GNOME extension archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: uupd-indicator-gnome51-shell-extension
+          path: build-artifacts/uupd-indicator@projectbluefin.io.shell-extension.zip
+          if-no-files-found: error
+          retention-days: 30

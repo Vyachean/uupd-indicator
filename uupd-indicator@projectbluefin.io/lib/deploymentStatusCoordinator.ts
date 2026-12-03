@@ -1,0 +1,95 @@
+import Gio from "gi://Gio";
+
+import { isServiceUpdating } from "./predicates.js";
+import { getShowRebootRequired, SHOW_REBOOT_REQUIRED_KEY, type SettingsFacade } from "./settings.js";
+import {
+  checkDeploymentStatus as defaultCheckDeploymentStatus,
+  type Cancellable,
+  type DeploymentCheckResult,
+} from "./deploymentStatusProvider.js";
+import type { DeploymentUpdate, StateProviderLike } from "./systemdProvider.js";
+
+export interface DeploymentStatusCoordinatorOptions {
+  checkDeploymentStatus?: (cancellable: Cancellable) => Promise<DeploymentCheckResult>;
+}
+
+function clearDeploymentStatus(provider: StateProviderLike): void {
+  const result: DeploymentUpdate = { status: "unknown", source: null, checkedAt: null };
+  provider.updateDeploymentStatus(result);
+}
+
+function getErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export function createDeploymentStatusCoordinator(
+  provider: StateProviderLike,
+  settings: SettingsFacade,
+  { checkDeploymentStatus = defaultCheckDeploymentStatus }: DeploymentStatusCoordinatorOptions = {},
+): { destroy(): void } {
+  let destroyed = false;
+  let checking = false;
+  let pendingCheck = false;
+  let prevServiceUpdating = false;
+  let activeCancellable: Cancellable | null = null;
+
+  async function check(): Promise<void> {
+    if (destroyed)
+      return;
+    if (checking) {
+      pendingCheck = true;
+      return;
+    }
+    if (!getShowRebootRequired(settings))
+      return;
+
+    checking = true;
+    const cancellable = new Gio.Cancellable() as Cancellable;
+    activeCancellable?.cancel();
+    activeCancellable = cancellable;
+
+    try {
+      const result = await checkDeploymentStatus(cancellable);
+      if (!destroyed && activeCancellable === cancellable && getShowRebootRequired(settings))
+        provider.updateDeploymentStatus(result);
+    } catch (error: unknown) {
+      if (!cancellable.is_cancelled())
+        console.warn(`[uupd-indicator] Deployment status check error: ${getErrorMessage(error)}`);
+    } finally {
+      if (activeCancellable === cancellable)
+        activeCancellable = null;
+      checking = false;
+      if (pendingCheck) {
+        pendingCheck = false;
+        void check();
+      }
+    }
+  }
+
+  const stateSignalId = provider.connect("state-changed", () => {
+    const state = provider.getState();
+    const nowUpdating = isServiceUpdating(state.serviceActiveState ?? state.serviceState ?? null);
+    if (prevServiceUpdating && !nowUpdating)
+      void check();
+    prevServiceUpdating = nowUpdating;
+  });
+
+  const settingsSignalId = settings.connect(`changed::${SHOW_REBOOT_REQUIRED_KEY}`, () => {
+    clearDeploymentStatus(provider);
+    if (getShowRebootRequired(settings))
+      void check();
+  });
+
+  void check();
+
+  return {
+    destroy() {
+      destroyed = true;
+      activeCancellable?.cancel();
+      activeCancellable = null;
+      provider.disconnect(stateSignalId);
+      if (settingsSignalId)
+        settings.disconnect(settingsSignalId);
+    },
+  };
+}

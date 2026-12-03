@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": [],
+    "rootDir": "uupd-indicator@projectbluefin.io",
+    "outDir": "dist/uupd-indicator@projectbluefin.io",
+    "strict": true,
+    "noImplicitOverride": true,
+    "noEmitOnError": true,
+    "skipLibCheck": true,
+    "verbatimModuleSyntax": true
+  },
+  "include": ["uupd-indicator@projectbluefin.io/**/*.ts", "types/**/*.d.ts"]
+}

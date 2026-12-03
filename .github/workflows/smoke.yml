@@ -1,15 +1,23 @@
-name: GNOME smoke probe
+name: GNOME 51 hosted smoke probe
 
 on:
+  pull_request:
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
+concurrency:
+  group: smoke-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  smoke-fedora-container-probe:
-    name: GNOME smoke probe / smoke-fedora-container-probe
+  hosted-fedora-container-probe:
+    name: diagnostic / Fedora 45 container smoke
     runs-on: ubuntu-latest
     continue-on-error: true
     container:
-      image: fedora:44
+      image: registry.fedoraproject.org/fedora:45
     defaults:
       run:
         shell: bash
@@ -17,38 +25,42 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Install GNOME Shell test tooling
+      - name: Install GNOME 51 smoke tooling
         run: |
           dnf install -y \
             dbus-daemon \
             findutils \
             gnome-shell \
             grep \
+            nodejs \
+            npm \
+            python3 \
             tar
 
-      - name: Probe GNOME Shell tooling
+      - name: Confirm GNOME 51 tooling
         run: |
           gnome-shell --version
+          [[ "$(gnome-shell --version)" =~ GNOME[[:space:]]Shell[[:space:]]51([.]|$) ]]
           gnome-shell-test-tool --help
-          if ! gnome-shell-test-tool --help 2>&1 | grep -F -- "--extension" >/dev/null; then
-            echo "Fedora smoke test cannot run: gnome-shell-test-tool is present, but this build does not support --extension."
-            echo "A GNOME Shell 50 or newer test environment is required for packaged-extension smoke testing."
-            exit 1
-          fi
+          gnome-shell-test-tool --help 2>&1 | grep -F -- "--extension" >/dev/null
 
-      - name: Run packaged-extension smoke test
+      - name: Install pinned JavaScript tooling
+        run: npm ci
+
+      - name: Prepare disposable hosted smoke environment
+        run: |
+          if [ -d /run/systemd/seats ]; then rmdir /run/systemd/seats || true; fi
+          runtime_dir="$(mktemp -d)"
+          chmod 700 "$runtime_dir"
+          echo "XDG_RUNTIME_DIR=$runtime_dir" >> "$GITHUB_ENV"
+          echo "DBUS_SYSTEM_BUS_ADDRESS=$(dbus-daemon --session --fork --print-address)" >> "$GITHUB_ENV"
+
+      - name: Run packaged extension smoke test
         run: ./scripts/run-smoke-test.sh
 
-  # Self-hosted template — enable once a real Bluefin/GNOME 50 runner exists.
-  #
-  # smoke-bluefin-host:
-  #   runs-on: [self-hosted, linux, gnome-50, bluefin]
-  #   steps:
-  #     - name: Check out repository
-  #       uses: actions/checkout@v4
-  #
-  #     - name: Run packaged-extension smoke test
-  #       run: ./scripts/run-smoke-test.sh
-  #
-  #     - name: Collect host diagnostics
-  #       run: ./scripts/collect-host-diagnostics.sh
+      - name: Explain hosted container coverage
+        if: always()
+        run: |
+          echo "This is a GNOME 51 container probe using fake provider state."
+          echo "It does not provide real systemd/logind/host-session integration or run uupd.service."
+          echo "A logged-in GNOME 51 host check remains required for runtime acceptance."

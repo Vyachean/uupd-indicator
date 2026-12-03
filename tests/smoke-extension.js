@@ -16,6 +16,13 @@ function getIndicator() {
   return Main.panel.statusArea[UUID] ?? null;
 }
 
+function getExtension() {
+  const extension = Main.extensionManager?.lookup?.(UUID)
+    ?? Main.extensionManager?._extensions?.get?.(UUID)
+    ?? null;
+  return extension?.stateObj ?? extension ?? null;
+}
+
 function disableExtension() {
   if (typeof Main.extensionManager?.disableExtension === "function") {
     const result = Main.extensionManager.disableExtension(UUID);
@@ -36,6 +43,16 @@ function disableExtension() {
   }
 
   throw new Error("Could not disable extension through GNOME Shell extension manager");
+}
+
+function enableExtension() {
+  if (typeof Main.extensionManager?.enableExtension === "function") {
+    const result = Main.extensionManager.enableExtension(UUID);
+    if (result && typeof result.then === "function")
+      throw new Error("enableExtension() returned a Promise; update the smoke script for this GNOME Shell build");
+    return;
+  }
+  throw new Error("Could not enable extension through GNOME Shell extension manager");
 }
 
 function assertIndicatorVisibility(expectedVisible, message) {
@@ -70,13 +87,15 @@ export function* run() {
 
   const indicator = getIndicator();
   assert(indicator, "Indicator was not added to Main.panel.statusArea");
-  assert(typeof indicator.setStateForTesting === "function", "Indicator does not expose the expected smoke-test seam");
-  assert(typeof indicator.setVisibilityModeForTesting === "function", "Indicator does not expose the expected settings seam");
-  assert(typeof indicator.setShowRebootRequiredForTesting === "function", "Indicator does not expose the expected reboot-required settings seam");
+  const extension = getExtension();
+  assert(extension, "Could not locate the enabled extension instance");
+  assert(typeof extension.setStateForTesting === "function", "Extension does not expose the expected smoke-test seam");
+  assert(typeof extension.setVisibilityModeForTesting === "function", "Extension does not expose the expected settings seam");
+  assert(typeof extension.setShowRebootRequiredForTesting === "function", "Extension does not expose the expected reboot-required settings seam");
 
-  indicator.setVisibilityModeForTesting(VISIBILITY_AUTO);
-  indicator.setShowRebootRequiredForTesting(true);
-  indicator.setStateForTesting({
+  extension.setVisibilityModeForTesting(VISIBILITY_AUTO);
+  extension.setShowRebootRequiredForTesting(true);
+  extension.setStateForTesting({
     timerEnabled: false,
     serviceState: "active",
     serviceActiveState: "active",
@@ -84,7 +103,7 @@ export function* run() {
   yield Scripting.waitLeisure();
   assertIndicatorVisibility(false, "Indicator should be hidden when timer is disabled and service is active");
 
-  indicator.setStateForTesting({
+  extension.setStateForTesting({
     timerEnabled: true,
     serviceState: "active",
     serviceActiveState: "active",
@@ -96,7 +115,7 @@ export function* run() {
   assertIconName("folder-download-symbolic", "Indicator should use the download icon while updating");
   assertPopupValueRow("status", "Status", "Updating", "Updating popup should use a neutral status row");
 
-  indicator.setStateForTesting({
+  extension.setStateForTesting({
     timerEnabled: false,
     serviceState: "active",
     serviceActiveState: "active",
@@ -105,7 +124,7 @@ export function* run() {
   yield Scripting.waitLeisure();
   assertIndicatorVisibility(false, "Indicator should not treat a static timer unit as updating without an explicit enabled fallback");
 
-  indicator.setStateForTesting({
+  extension.setStateForTesting({
     timerEnabled: true,
     serviceState: "activating",
     serviceActiveState: "activating",
@@ -115,7 +134,7 @@ export function* run() {
   assertIndicatorVisibility(true, "Indicator should be visible when timer is enabled and service is activating");
   assertPulsing(true, "Indicator should pulse when service is activating");
 
-  indicator.setStateForTesting({
+  extension.setStateForTesting({
     timerEnabled: true,
     deploymentStatus: "reboot-required",
     serviceState: "active",
@@ -127,7 +146,7 @@ export function* run() {
   assertPulsing(true, "Updating should keep pulsing when reboot-required is also present");
   assertIconName("folder-download-symbolic", "Updating should keep the download icon when reboot-required is also present");
 
-  indicator.setStateForTesting({
+  extension.setStateForTesting({
     timerEnabled: true,
     serviceState: "inactive",
     serviceActiveState: "inactive",
@@ -139,12 +158,12 @@ export function* run() {
   assertPulsing(false, "Indicator should not pulse for reboot-required");
   assertIconName("system-reboot-symbolic", "Indicator should use the reboot icon when restart is required");
 
-  indicator.setShowRebootRequiredForTesting(false);
+  extension.setShowRebootRequiredForTesting(false);
   yield Scripting.waitLeisure();
   assertIndicatorVisibility(false, "Indicator should hide reboot-required state in auto mode when the setting is disabled");
 
-  indicator.setShowRebootRequiredForTesting(true);
-  indicator.setStateForTesting({
+  extension.setShowRebootRequiredForTesting(true);
+  extension.setStateForTesting({
     timerEnabled: true,
     serviceState: "failed",
     serviceActiveState: "failed",
@@ -158,7 +177,7 @@ export function* run() {
   assertPulsing(false, "Failed state should not pulse when reboot-required is also present");
   assertIconName("dialog-warning-symbolic", "Failed state should have priority over reboot-required");
 
-  indicator.setStateForTesting({
+  extension.setStateForTesting({
     timerEnabled: true,
     serviceState: "inactive",
     serviceActiveState: "inactive",
@@ -168,7 +187,7 @@ export function* run() {
   assertIndicatorVisibility(false, "Indicator should be hidden when timer is enabled and service is inactive");
   assertPulsing(false, "Indicator should stop pulsing when service is inactive");
 
-  indicator.setStateForTesting({
+  extension.setStateForTesting({
     timerEnabled: true,
     serviceState: "failed",
     serviceActiveState: "failed",
@@ -186,7 +205,7 @@ export function* run() {
   yield Scripting.waitLeisure();
   assertIndicatorVisibility(false, "Indicator should hide failed state after dismiss for the current session");
 
-  indicator.setStateForTesting({
+  extension.setStateForTesting({
     timerEnabled: true,
     serviceState: "inactive",
     serviceActiveState: "inactive",
@@ -195,7 +214,7 @@ export function* run() {
   yield Scripting.waitLeisure();
   assertIndicatorVisibility(false, "Indicator should remain hidden after a non-failed state change");
 
-  indicator.setStateForTesting({
+  extension.setStateForTesting({
     timerEnabled: true,
     serviceState: "failed",
     serviceActiveState: "failed",
@@ -206,7 +225,7 @@ export function* run() {
   yield Scripting.waitLeisure();
   assertIndicatorVisibility(true, "Indicator should surface failure again after service state changes and fails again");
 
-  indicator.setStateForTesting({
+  extension.setStateForTesting({
     timerEnabled: true,
     serviceState: null,
     serviceActiveState: null,
@@ -215,9 +234,9 @@ export function* run() {
   yield Scripting.waitLeisure();
   assertIndicatorVisibility(false, "Indicator should be hidden when timer is enabled and service state is missing");
 
-  indicator.setVisibilityModeForTesting(VISIBILITY_ALWAYS);
-  indicator.setShowRebootRequiredForTesting(false);
-  indicator.setStateForTesting({
+  extension.setVisibilityModeForTesting(VISIBILITY_ALWAYS);
+  extension.setShowRebootRequiredForTesting(false);
+  extension.setStateForTesting({
     timerEnabled: true,
     deploymentStatus: "reboot-required",
     serviceState: "inactive",
@@ -229,8 +248,8 @@ export function* run() {
   assertPulsing(false, "Always mode idle should not pulse when reboot-required visibility is disabled");
   assertIconName("view-refresh-symbolic", "Always mode should fall back to the idle icon when reboot-required visibility is disabled");
 
-  indicator.setShowRebootRequiredForTesting(true);
-  indicator.setStateForTesting({
+  extension.setShowRebootRequiredForTesting(true);
+  extension.setStateForTesting({
     timerEnabled: true,
     deploymentStatus: "reboot-required",
     serviceState: "inactive",
@@ -242,7 +261,7 @@ export function* run() {
   assertPulsing(false, "Reboot-required should not pulse in always mode");
   assertIconName("system-reboot-symbolic", "Always mode should use the reboot icon when restart is required");
 
-  indicator.setStateForTesting({
+  extension.setStateForTesting({
     timerEnabled: true,
     serviceState: "inactive",
     serviceActiveState: "inactive",
@@ -253,7 +272,7 @@ export function* run() {
   assertPulsing(false, "Indicator should not pulse in always-mode idle state");
   assertIconName("view-refresh-symbolic", "Indicator should use the neutral idle icon in always mode");
 
-  indicator.setStateForTesting({
+  extension.setStateForTesting({
     timerEnabled: false,
     serviceState: "inactive",
     serviceActiveState: "inactive",
@@ -263,7 +282,7 @@ export function* run() {
   assertIndicatorVisibility(true, "Indicator should stay visible in always mode when automatic updates are disabled");
   assertPulsing(false, "Indicator should not pulse when automatic updates are disabled");
 
-  indicator.setStateForTesting({
+  extension.setStateForTesting({
     timerEnabled: true,
     serviceState: "active",
     serviceActiveState: "active",
@@ -273,7 +292,7 @@ export function* run() {
   assertIndicatorVisibility(true, "Indicator should remain visible while updating in always mode");
   assertPulsing(true, "Indicator should pulse while updating in always mode");
 
-  indicator.setStateForTesting({
+  extension.setStateForTesting({
     timerEnabled: true,
     serviceState: "activating",
     serviceActiveState: "activating",
@@ -283,7 +302,7 @@ export function* run() {
   assertIndicatorVisibility(true, "Indicator should remain visible while activating in always mode");
   assertPulsing(true, "Indicator should pulse while activating in always mode");
 
-  indicator.setStateForTesting({
+  extension.setStateForTesting({
     timerEnabled: true,
     serviceState: "failed",
     serviceActiveState: "failed",
@@ -302,7 +321,7 @@ export function* run() {
   assertPulsing(false, "Dismiss in always mode should return to non-pulsing idle state");
   assertIconName("view-refresh-symbolic", "Dismiss in always mode should clear the warning icon back to idle");
 
-  indicator.setStateForTesting({
+  extension.setStateForTesting({
     timerEnabled: true,
     serviceState: null,
     serviceActiveState: null,
@@ -321,6 +340,18 @@ export function* run() {
   assert(!removedIndicator, "Indicator should be removed from status area after disable");
   assert(indicator._destroyed === true, "Indicator should be destroyed after disable");
   assert(indicator._iconAnimation === null, "Indicator animation should be cleaned up after disable");
+
+  enableExtension();
+  yield Scripting.waitLeisure();
+  const reenabledIndicator = getIndicator();
+  assert(reenabledIndicator, "Indicator should be registered after re-enable");
+  assert(reenabledIndicator !== indicator, "Re-enable should create a fresh indicator instance");
+
+  disableExtension();
+  yield Scripting.waitLeisure();
+  assert(!getIndicator(), "Indicator should be removed after the second disable");
+  assert(reenabledIndicator._destroyed === true, "Re-enabled indicator should be destroyed on disable");
+  assert(reenabledIndicator._iconAnimation === null, "Re-enabled indicator animation should be cleaned up on disable");
 }
 
 export function finish() {

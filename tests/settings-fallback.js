@@ -4,7 +4,7 @@ import {
   getShowRebootRequired,
   SHOW_REBOOT_REQUIRED_KEY,
   VISIBILITY_MODE_KEY,
-} from "../uupd-indicator@projectbluefin.io/lib/settings.js";
+} from "../dist/uupd-indicator@projectbluefin.io/lib/settings.js";
 
 function assert(condition, message) {
   if (!condition)
