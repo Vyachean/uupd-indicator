@@ -1,0 +1,61 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["eslint", "typescript", "unicorn", "oxc", "import", "promise"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "perf": "error",
+    "style": "off",
+    "restriction": "off",
+    "nursery": "off"
+  },
+  "options": {
+    "typeAware": true,
+    "typeCheck": true
+  },
+  "rules": {
+    "typescript/no-explicit-any": "error",
+    "typescript/no-unsafe-type-assertion": "error",
+    "typescript/await-thenable": "error",
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/no-unnecessary-condition": "error",
+    "typescript/no-unnecessary-type-assertion": "error",
+    "typescript/no-unnecessary-boolean-literal-compare": "error",
+    "typescript/no-unsafe-argument": "error",
+    "typescript/no-unsafe-assignment": "error",
+    "typescript/no-unsafe-call": "error",
+    "typescript/no-unsafe-member-access": "error",
+    "typescript/no-unsafe-return": "error"
+  },
+  "overrides": [
+    // GJS runtime hooks use `_init`, and these modules preserve the established
+    // underscore-prefixed GObject member convention for lifecycle and state fields.
+    {
+      "files": [
+        "uupd-indicator@projectbluefin.io/extension.ts",
+        "uupd-indicator@projectbluefin.io/lib/indicator.ts",
+        "uupd-indicator@projectbluefin.io/lib/systemdProvider.ts",
+        "uupd-indicator@projectbluefin.io/lib/deploymentStatusProvider.ts"
+      ],
+      "rules": {
+        "eslint/no-underscore-dangle": "off"
+      }
+    },
+    // GJS bitflag enums are combined with bitwise OR before passing to Subprocess.new.
+    // tsgolint sees the result as `number` and cannot retain the enum type.
+    {
+      "files": ["uupd-indicator@projectbluefin.io/lib/deploymentStatusProvider.ts"],
+      "rules": {
+        "typescript/no-unsafe-enum-assignment": "off"
+      }
+    },
+    // These side-effect imports augment the global GJS and Shell type namespaces.
+    {
+      "files": ["types/**/*.d.ts"],
+      "rules": {
+        "import/no-unassigned-import": "off"
+      }
+    }
+  ]
+}
