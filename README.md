@@ -25,12 +25,12 @@ The extension reports only states it can observe. It does not read the journal o
 
 The primary distribution channel is [GitHub Releases](https://github.com/Vyachean/uupd-indicator/releases). GNOME's EGO updater does not manage this extension. Stable releases require real Bluefin acceptance and successful CI; if no stable release exists yet, use the development/CI workflow below.
 
-**Requirements:** compatible GNOME Shell, `gnome-extensions`, Python 3 and `glib-compile-schemas` for the standalone helper. No root access, Node.js, npm, or source checkout is needed.
+**Requirements:** compatible GNOME Shell, `gnome-extensions`, Bash, `jq`, `flock`, `unzip`, `sha256sum`, `glib-compile-schemas`, standard GNU coreutils and `curl` (online operations only). No root access, Python, Node.js, compiled updater, or source checkout is needed. The helper is an inspectable text script; download it before executing, never pipe remote content to a shell.
 
-Download `uupd-indicator-update.py` from a trusted release in your browser. Inspect it before first use. From the download directory:
+Download `uupd-indicator-update.sh` from a trusted release in your browser. Inspect it before first use. From the download directory:
 
 ```bash
-python3 uupd-indicator-update.py install
+bash uupd-indicator-update.sh install
 ```
 
 Log out and back in, then enable the extension:
@@ -42,10 +42,10 @@ gnome-extensions enable uupd-indicator@vyachean.github.io
 Subsequent operations (the helper preserves whether an existing extension was enabled):
 
 ```bash
-python3 uupd-indicator-update.py check
-python3 uupd-indicator-update.py update
-python3 uupd-indicator-update.py rollback
-python3 uupd-indicator-update.py uninstall
+bash uupd-indicator-update.sh check
+bash uupd-indicator-update.sh update
+bash uupd-indicator-update.sh rollback
+bash uupd-indicator-update.sh uninstall
 ```
 
 These are explicit user commands, not background jobs. Update and rollback require logout/login to load the new JavaScript. A network, integrity, or compatibility failure must not replace the installed version. The helper retains one previous working copy; uninstall retains settings and rollback data.
@@ -53,7 +53,7 @@ These are explicit user commands, not background jobs. Update and rollback requi
 For offline installation, download the extension ZIP and `release.json` or `SHA256SUMS` from the same release, then provide the published SHA-256 to the helper:
 
 ```bash
-python3 uupd-indicator-update.py install --zip ./uupd-indicator@vyachean.github.io.shell-extension.zip --sha256 <PUBLISHED_SHA256>
+bash uupd-indicator-update.sh install --zip ./uupd-indicator@vyachean.github.io.shell-extension.zip --sha256 YOUR_PUBLISHED_SHA256
 ```
 
 Replace the placeholder with the actual 64-character checksum. Alternatively, verify the ZIP against the release checksum and use the standard GNOME installer:
