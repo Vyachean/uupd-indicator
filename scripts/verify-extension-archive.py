@@ -11,6 +11,8 @@ REQUIRED_FILES = {
     "extension.js",
     "prefs.js",
     "stylesheet.css",
+    "LICENSE",
+    "NOTICE",
     "schemas/org.gnome.shell.extensions.uupd-indicator.gschema.xml",
 }
 
@@ -28,8 +30,13 @@ def main(path: str) -> None:
             raise SystemExit("archive metadata UUID does not match expected extension")
         if metadata.get("shell-version") != ["51"]:
             raise SystemExit("archive metadata shell-version must be exactly ['51']")
-        if not isinstance(metadata.get("version"), int):
-            raise SystemExit("archive metadata version must be an integer")
+        if "version" in metadata:
+            raise SystemExit("EGO assigns the numeric version field; omit it from uploads")
+        version_name = metadata.get("version-name")
+        if not isinstance(version_name, str) or not re.fullmatch(r"[a-zA-Z0-9 .]{1,16}", version_name) or not re.search(r"[a-zA-Z0-9]", version_name):
+            raise SystemExit("invalid version-name")
+        if "GNU GENERAL PUBLIC LICENSE" not in archive.read("LICENSE").decode("utf-8"):
+            raise SystemExit("archive license is missing the GPL text")
         for name in names:
             if not name.endswith(".js"):
                 continue
