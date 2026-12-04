@@ -14,19 +14,22 @@ schema=org.gnome.shell.extensions.uupd-indicator
 schema_file="schemas/$schema.gschema.xml"
 limit=16777216
 die() { printf 'uupd-indicator: %s\n' "$*" >&2; exit 1; }
-usage() { echo "Usage: bash $0 {install|check|update|rollback|uninstall|recover} [--zip FILE --sha256 HASH] [--reinstall]"; }
+usage() { echo "Usage: bash $0 {install|check|update|rollback|uninstall|recover} [--zip FILE --sha256 HASH] [--reinstall] [--tag vN]"; }
 [[ $# -gt 0 ]] || { usage; exit 1; }
 action=$1; shift
 case "$action" in -h|--help) usage; exit 0;; install|check|update|rollback|uninstall|recover) ;; *) die "Unknown action";; esac
-local_zip= expected= reinstall=0
+local_zip= expected= requested_tag= reinstall=0
 while (($#)); do
   if [[ "$1" == --reinstall ]]; then reinstall=1; shift; continue; fi
   [[ $# -ge 2 ]] || die "Missing option value"
-  case "$1" in --zip) local_zip=$2;; --sha256) expected=$2;; *) die "Unknown option: $1";; esac
+  case "$1" in --zip) local_zip=$2;; --sha256) expected=$2;; --tag) requested_tag=$2;; *) die "Unknown option: $1";; esac
   shift 2
 done
 if [[ -n "$local_zip" || -n "$expected" ]]; then
   [[ -n "$local_zip" && "$expected" =~ ^[[:xdigit:]]{64}$ && "$action" =~ ^(install|update)$ ]] || die "Use --zip and --sha256 together for install/update"
+fi
+if [[ -n "$requested_tag" ]]; then
+  [[ "$requested_tag" =~ ^v[1-9][0-9]*$ && -z "$local_zip" && "$action" =~ ^(install|update|check)$ ]] || die "Use --tag vN only with online install/update/check"
 fi
 if ((reinstall)); then [[ "$action" =~ ^(install|update)$ ]] || die "--reinstall is only for install/update"; fi
 for tool in jq flock gnome-extensions gnome-shell; do
@@ -163,8 +166,14 @@ if [[ "$action" != rollback ]]; then
   if [[ "$action" == update ]]; then ((current)) || die "Not installed; use install"; fi
   if [[ -z "$local_zip" ]]; then
     command -v curl >/dev/null || die "curl is required for online operations"
-    fetch "https://api.github.com/repos/$repo/releases/latest" "$tmp/latest.json" 1048576
-    tag=$(jq -er 'select(.draft == false and .prerelease == false) | .tag_name | select(test("^v[1-9][0-9]*$"))' "$tmp/latest.json") || die "No stable release"
+    if [[ -n "$requested_tag" ]]; then
+      fetch "https://api.github.com/repos/$repo/releases/tags/$requested_tag" "$tmp/latest.json" 1048576
+      tag=$(jq -er --arg tag "$requested_tag" 'select(.draft == false and .tag_name == $tag and (.prerelease | type == "boolean")) | .tag_name' "$tmp/latest.json") || die "No published release for requested tag"
+      if jq -e .prerelease "$tmp/latest.json" >/dev/null; then echo "Selected prerelease: $tag"; fi
+    else
+      fetch "https://api.github.com/repos/$repo/releases/latest" "$tmp/latest.json" 1048576
+      tag=$(jq -er 'select(.draft == false and .prerelease == false) | .tag_name | select(test("^v[1-9][0-9]*$"))' "$tmp/latest.json") || die "No stable release; use --tag vN for an explicit test release"
+    fi
     base="https://github.com/$repo/releases/download/$tag"
     for name in release.json "$asset"; do
       jq -e --arg name "$name" --arg url "$base/$name" '
