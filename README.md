@@ -55,7 +55,7 @@ The default `Auto` mode hides the indicator while idle, shows a pulsing icon whi
 gnome-extensions prefs uupd-indicator@vyachean.github.io
 ```
 
-The extension reports only states it can observe. Always mode distinguishes unknown or unavailable uupd data from idle and explicitly disabled automatic updates. An independently confirmed restart requirement can still be displayed. It does not read the journal or claim exact phases, percentages, or package-level progress. Restart-required is derived from a separate, timeout-bounded `bootc status --json` probe, with the read-only rpm-ostree system D-Bus `Deployments` property as a fallback; unknown probe results do not produce a restart prompt. Deployment state is refreshed on enable, update completion, menu open and resume; changes made by other tools may not be reflected until a refresh.
+The extension reports only states it can observe. Always mode distinguishes unknown or unavailable uupd data from idle and explicitly disabled automatic updates. An independently confirmed restart requirement can still be displayed. It does not read the journal or claim exact phases, percentages, or package-level progress. Restart-required is derived from a separate, timeout-bounded `bootc status --json` probe, with the read-only rpm-ostree system D-Bus `Deployments` property as a fallback; unknown probe results do not produce a restart prompt. Deployment state is refreshed on enable, update completion, menu open, resume and rpm-ostree Sysroot property changes. External bootc-only changes may not be reflected until a refresh.
 
 ## Installation details
 
