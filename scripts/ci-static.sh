@@ -21,7 +21,7 @@ echo "==> Build staged extension"
 npm run build
 
 echo "==> Compile GSettings schema"
-glib-compile-schemas dist/uupd-indicator@projectbluefin.io/schemas
+glib-compile-schemas dist/uupd-indicator@vyachean.github.io/schemas
 
 echo "==> Run GJS unit tests against staged extension"
 for test in tests/settings-fallback.js tests/deployment-status.js tests/coordinator.js tests/state.js; do
@@ -44,7 +44,7 @@ while IFS= read -r -d '' script; do
 done < <(find scripts -name '*.sh' -print0)
 
 echo "==> Reject debug and legacy symbols in staged output"
-if grep -R "console\.log\|_iconToggle\|GETTEXT_DOMAIN\|DBUS_MANAGER_INTERFACE" -n dist/uupd-indicator@projectbluefin.io; then
+if grep -R "console\.log\|_iconToggle\|GETTEXT_DOMAIN\|DBUS_MANAGER_INTERFACE" -n dist/uupd-indicator@vyachean.github.io; then
   echo "ERROR: unexpected debug or legacy symbol found" >&2
   exit 1
 fi
