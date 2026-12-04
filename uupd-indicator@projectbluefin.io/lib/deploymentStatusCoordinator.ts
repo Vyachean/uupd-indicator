@@ -26,7 +26,7 @@ export function createDeploymentStatusCoordinator(
   provider: StateProviderLike,
   settings: SettingsFacade,
   { checkDeploymentStatus = defaultCheckDeploymentStatus }: DeploymentStatusCoordinatorOptions = {},
-): { destroy(): void } {
+): { destroy(): void; refresh(): void } {
   let destroyed = false;
   let checking = false;
   let pendingCheck = false;
@@ -59,8 +59,10 @@ export function createDeploymentStatusCoordinator(
           && getShowRebootRequired(settings))
         provider.updateDeploymentStatus(result);
     } catch (error: unknown) {
-      if (!cancellable.is_cancelled())
+      if (!cancellable.is_cancelled() && isCurrentCheck(cancellable)) {
+        clearDeploymentStatus(provider);
         console.warn(`[uupd-indicator] Deployment status check error: ${getErrorMessage(error)}`);
+      }
     } finally {
       if (activeCancellable === cancellable)
         activeCancellable = null;
@@ -93,6 +95,7 @@ export function createDeploymentStatusCoordinator(
   void check();
 
   return {
+    refresh() { void check(); },
     destroy() {
       destroyed = true;
       activeCancellable?.cancel();
