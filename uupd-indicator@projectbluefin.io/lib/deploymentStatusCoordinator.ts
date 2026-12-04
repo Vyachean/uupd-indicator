@@ -32,6 +32,8 @@ export function createDeploymentStatusCoordinator(
   let pendingCheck = false;
   let prevServiceBusy = false;
   let activeCancellable: Cancellable | null = null;
+  let sleepSignalId = 0;
+  let sleepBus: Gio.DBusConnection | null = null;
 
   function isCurrentCheck(cancellable: Cancellable): boolean {
     return !destroyed && activeCancellable === cancellable;
@@ -92,6 +94,17 @@ export function createDeploymentStatusCoordinator(
     }
   });
 
+  // logind emits PrepareForSleep(false) after resume; do not poll in idle.
+  try {
+    sleepBus = Gio.DBus.system;
+    sleepSignalId = sleepBus.signal_subscribe("org.freedesktop.login1",
+      "org.freedesktop.login1.Manager", "PrepareForSleep", "/org/freedesktop/login1",
+      null, Gio.DBusSignalFlags.NONE, (_bus, _sender, _path, _iface, _signal, parameters) => {
+        if (!parameters.get_child_value(0).get_boolean())
+          void check();
+      });
+  } catch { /* logind is optional; menu and service events still refresh */ }
+
   void check();
 
   return {
@@ -100,6 +113,10 @@ export function createDeploymentStatusCoordinator(
       destroyed = true;
       activeCancellable?.cancel();
       activeCancellable = null;
+      if (sleepSignalId && sleepBus)
+        sleepBus.signal_unsubscribe(sleepSignalId);
+      sleepSignalId = 0;
+      sleepBus = null;
       provider.disconnect(stateSignalId);
       if (settingsSignalId)
         settings.disconnect(settingsSignalId);
