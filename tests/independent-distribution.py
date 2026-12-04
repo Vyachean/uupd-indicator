@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -113,6 +114,22 @@ class Tests(unittest.TestCase):
         self.active.clear()
         self.apply()
         self.assertTrue(other.is_dir())
+
+    def test_rollback_and_uninstall(self):
+        self.apply()
+        self.apply(self.new_data())
+        self.active.add(u.UUID)
+        with patch.object(u, "shell_version", return_value="51"):
+            u.rollback(self.target, self.root, lambda: set(self.active), self.command)
+        self.assertEqual(u.installed_meta(self.target)["version"], META["version"])
+        self.assertEqual(self.active, {u.UUID})
+        other = self.target.parent / "unrelated@extension"
+        other.mkdir()
+        u.uninstall(self.target, lambda: set(self.active), self.command)
+        self.assertFalse(self.target.exists())
+        self.assertTrue(other.is_dir())
+        self.assertTrue((self.root / "previous").is_dir())
+        self.assertEqual(self.active, set())
 
     def test_manifest_and_stable_origin(self):
         tag = f"v{META['version']}"
