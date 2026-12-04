@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
-UUID="uupd-indicator@projectbluefin.io"
+UUID="uupd-indicator@vyachean.github.io"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf -- "$TMP_DIR"' EXIT
 
@@ -11,7 +11,7 @@ TEST_REPO="$TMP_DIR/repo"
 BIN_DIR="$TMP_DIR/bin"
 XDG_DATA_HOME="$TMP_DIR/xdg data"
 TARGET="$XDG_DATA_HOME/gnome-shell/extensions/$UUID"
-mkdir -p "$TEST_REPO/scripts" "$TEST_REPO/dist/$UUID/schemas" "$TEST_REPO/$UUID" "$BIN_DIR"
+mkdir -p "$TEST_REPO/scripts" "$TEST_REPO/dist/$UUID/schemas" "$TEST_REPO/uupd-indicator@projectbluefin.io" "$BIN_DIR"
 cp "$REPO_ROOT/scripts/install-extension.sh" "$TEST_REPO/scripts/"
 cp "$REPO_ROOT/scripts/uninstall-extension.sh" "$TEST_REPO/scripts/"
 printf '{"name":"test"}\n' > "$TEST_REPO/package.json"
@@ -33,7 +33,7 @@ cat > "$BIN_DIR/gnome-extensions" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$COMMAND_LOG"
 if [[ "$1" == list && "$2" == --enabled ]]; then
-  echo 'uupd-indicator@projectbluefin.io'
+  echo "${ENABLED_UUID:-uupd-indicator@vyachean.github.io}"
 fi
 [[ "${FAIL_ENABLE:-0}" == 1 && "$1" == enable ]] && exit 44
 exit 0
@@ -44,6 +44,13 @@ export PATH="$BIN_DIR:$PATH" XDG_DATA_HOME COMMAND_LOG="$TMP_DIR/commands.log"
 run_install() {
   (cd "$TEST_REPO" && bash scripts/install-extension.sh "$1")
 }
+
+# A still-enabled legacy extension must not be replaced or co-enabled.
+if ENABLED_UUID=uupd-indicator@projectbluefin.io run_install install; then
+  echo 'ERROR: installer accepted an enabled legacy extension' >&2
+  exit 1
+fi
+[[ ! -e "$TARGET" ]]
 
 run_install install
 [[ -f "$TARGET/extension.js" ]]
