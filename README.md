@@ -4,6 +4,42 @@
 
 Bluefin performs routine updates quietly in the background. The indicator gives users a small amount of context when that work may explain temporary system load, while keeping the automatic update workflow intact.
 
+## Quick start
+
+Install the latest stable release from [GitHub Releases](https://github.com/Vyachean/uupd-indicator/releases), independently of EGO. Open Terminal in your GNOME session and copy each command block separately.
+
+**1. Download the installer (nothing is executed):**
+
+```bash
+curl -q -fLsS --proto '=https' --proto-redir '=https' --max-time 60 -o "$HOME/uupd-indicator-update.sh.download" https://github.com/Vyachean/uupd-indicator/releases/latest/download/uupd-indicator-update.sh && mv -- "$HOME/uupd-indicator-update.sh.download" "$HOME/uupd-indicator-update.sh"
+```
+
+Only continue if the download succeeded. [View the installer source](https://github.com/Vyachean/uupd-indicator/blob/main/uupd-indicator-update.sh) or open the downloaded file in a text editor to review it before running it.
+
+**2. Install:**
+
+```bash
+bash "$HOME/uupd-indicator-update.sh" install
+```
+
+**3. Enable:** Log out and back in, then run:
+
+```bash
+gnome-extensions enable uupd-indicator@vyachean.github.io
+```
+
+### Update later
+
+Copy this command to install the newest compatible stable release:
+
+```bash
+bash "$HOME/uupd-indicator-update.sh" update
+```
+
+Log out and back in after a successful update. Your existing enabled/disabled state and preferences are retained. The same saved script can check, roll back or uninstall the extension. Download a fresh copy using step 1 if you want to update the installer itself.
+
+If you are migrating from the old UUID, follow the [migration instructions](#migration-from-the-original-uuid) first. These commands require a published stable release; if none exists, use the development/CI workflow below.
+
 [Screencast](https://github.com/user-attachments/assets/bfa39984-85b9-4b1c-b3bd-faae13dd6f76)
 
 ![total bar](/screenshots/screenshot1.png)
@@ -21,31 +57,24 @@ gnome-extensions prefs uupd-indicator@vyachean.github.io
 
 The extension reports only states it can observe. It does not read the journal or claim exact phases, percentages, or package-level progress. Restart-required is derived from a separate, timeout-bounded `bootc status --json` probe, with the read-only rpm-ostree system D-Bus `Deployments` property as a fallback; unknown probe results do not produce a restart prompt.
 
-## Install and update (no EGO)
+## Installation details
 
-The primary distribution channel is [GitHub Releases](https://github.com/Vyachean/uupd-indicator/releases). GNOME's EGO updater does not manage this extension. Stable releases require real Bluefin acceptance and successful CI; if no stable release exists yet, use the development/CI workflow below.
+The primary distribution channel is [GitHub Releases](https://github.com/Vyachean/uupd-indicator/releases). GNOME's EGO updater does not manage this extension. Stable releases require real Bluefin acceptance and successful CI.
 
 **Requirements:** compatible GNOME Shell, `gnome-extensions`, Bash, `jq`, `flock`, `unzip`, `sha256sum`, `glib-compile-schemas`, standard GNU coreutils and `curl` (online operations only). No root access, Python, Node.js, compiled updater, or source checkout is needed. The helper is an inspectable text script; download it before executing, never pipe remote content to a shell.
 
-Download `uupd-indicator-update.sh` from a trusted release in your browser. Inspect it before first use. From the download directory:
+Other operations (assuming the helper was saved in your home directory as above):
 
 ```bash
-bash uupd-indicator-update.sh install
+bash "$HOME/uupd-indicator-update.sh" check
 ```
 
-Log out and back in, then enable the extension:
-
 ```bash
-gnome-extensions enable uupd-indicator@vyachean.github.io
+bash "$HOME/uupd-indicator-update.sh" rollback
 ```
 
-Subsequent operations (the helper preserves whether an existing extension was enabled):
-
 ```bash
-bash uupd-indicator-update.sh check
-bash uupd-indicator-update.sh update
-bash uupd-indicator-update.sh rollback
-bash uupd-indicator-update.sh uninstall
+bash "$HOME/uupd-indicator-update.sh" uninstall
 ```
 
 These are explicit user commands, not background jobs. Update and rollback require logout/login to load the new JavaScript. A network, integrity, or compatibility failure must not replace the installed version. The helper retains one previous working copy; uninstall retains settings and rollback data.
@@ -53,7 +82,7 @@ These are explicit user commands, not background jobs. Update and rollback requi
 For offline installation, download the extension ZIP and `release.json` or `SHA256SUMS` from the same release, then provide the published SHA-256 to the helper:
 
 ```bash
-bash uupd-indicator-update.sh install --zip ./uupd-indicator@vyachean.github.io.shell-extension.zip --sha256 YOUR_PUBLISHED_SHA256
+bash "$HOME/uupd-indicator-update.sh" install --zip ./uupd-indicator@vyachean.github.io.shell-extension.zip --sha256 YOUR_PUBLISHED_SHA256
 ```
 
 Replace the placeholder with the actual 64-character checksum. Alternatively, verify the ZIP against the release checksum and use the standard GNOME installer:
