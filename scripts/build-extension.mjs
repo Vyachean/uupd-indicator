@@ -20,6 +20,9 @@ try {
   for (const asset of ["metadata.json", "stylesheet.css"]) {
     cpSync(join(source, asset), join(staging, asset));
   }
+  for (const asset of ["LICENSE", "NOTICE"]) {
+    cpSync(join(root, asset), join(staging, asset));
+  }
   const schema = "org.gnome.shell.extensions.uupd-indicator.gschema.xml";
   mkdirSync(join(staging, "schemas"));
   cpSync(join(source, "schemas", schema), join(staging, "schemas", schema));
