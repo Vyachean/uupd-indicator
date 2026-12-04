@@ -1,9 +1,9 @@
 import {
   createDeploymentStatusCoordinator,
-} from "../dist/uupd-indicator@projectbluefin.io/lib/deploymentStatusCoordinator.js";
+} from "../dist/uupd-indicator@vyachean.github.io/lib/deploymentStatusCoordinator.js";
 import {
   createFallbackSettings,
-} from "../dist/uupd-indicator@projectbluefin.io/lib/settings.js";
+} from "../dist/uupd-indicator@vyachean.github.io/lib/settings.js";
 
 function assert(condition, message) {
   if (!condition)
