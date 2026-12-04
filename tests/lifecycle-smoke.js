@@ -4,8 +4,8 @@ import System from "system";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as Scripting from "resource:///org/gnome/shell/ui/scripting.js";
 
-const UUID = "uupd-indicator@projectbluefin.io";
-const EXPECTED_PREFS_TITLE = "Universal Blue Update Indicator";
+const UUID = "uupd-indicator@vyachean.github.io";
+const EXPECTED_PREFS_TITLE = "Uupd Activity Indicator";
 const ITERATIONS = 5;
 
 function assert(condition, message) {
@@ -84,13 +84,14 @@ function checkTeardown(extension, provider, indicator) {
   assert(!currentIndicator(), "Disable should remove the indicator from the panel status area");
   assert(indicator._destroyed, "Disabled indicator should be marked destroyed");
   assert(indicator._iconAnimation === null, "Disabled indicator should remove its pulse timeout");
+  assert(indicator._elapsedTimer === 0 && indicator._menuSignalId === 0, "Menu elapsed timer and signal must be released");
   assert(indicator._shellSettingsSignalIds.length === 0, "Disabled indicator should disconnect shell settings signals");
   assert(indicator._providerChangedId === null, "Disabled indicator should disconnect provider signals");
   assert(indicator._settingsChangedId === 0 && indicator._settingsShowRebootRequiredChangedId === 0,
     "Disabled indicator should disconnect extension settings signals");
   assert(provider._destroyed, "Disabled provider should be marked destroyed");
   assert(provider._initCancellable === null, "Disabled provider should cancel and release pending proxy initialization");
-  assert(provider._proxySignalIds.length === 0, "Disabled provider should disconnect proxy property signals");
+  assert(provider._signalIds.length === 0 && provider._watchId === 0 && provider._retryId === 0 && provider._bus === null, "Disabled provider should disconnect private bus, signals and retry");
   assert(extension._provider === null && extension._indicator === null
     && extension._deploymentCoordinator === null && extension._settings === null,
   "Extension disable should release its owned provider, coordinator, indicator, and settings");

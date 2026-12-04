@@ -3,7 +3,7 @@ import St from "gi://St";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as Scripting from "resource:///org/gnome/shell/ui/scripting.js";
 
-const UUID = "uupd-indicator@projectbluefin.io";
+const UUID = "uupd-indicator@vyachean.github.io";
 const VISIBILITY_AUTO = "auto";
 const VISIBILITY_ALWAYS = "always";
 
@@ -373,7 +373,8 @@ export function* run() {
   yield Scripting.waitLeisure();
   assertIndicatorVisibility(true, "Indicator should stay visible in always mode when service state is missing");
   assertPulsing(false, "Indicator should stay idle in always mode when service state is missing");
-  assertIconName("view-refresh-symbolic", "Missing service state should use the idle icon in always mode");
+  assertIconName("dialog-question-symbolic", "Missing service state should use an unknown icon in always mode");
+  assertPopupValueRow("status", "Status", "Status unknown", "Missing service status must not be idle");
 
   yield Scripting.sleep(50);
   disableExtension();

@@ -1,0 +1,179 @@
+name: Independent release
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/release-request.json']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing vN tag pointing at this main commit
+        type: string
+        required: true
+      mode:
+        description: Publish test release or promote its unchanged assets
+        type: choice
+        options: [prerelease, promote]
+        default: prerelease
+        required: true
+      host_acceptance:
+        description: Confirm real Bluefin acceptance for this exact revision (#15)
+        type: boolean
+        required: true
+        default: false
+      accepted_sha256:
+        description: SHA-256 of the ZIP tested on Bluefin (promotion only)
+        type: string
+        required: false
+      publish:
+        description: Explicitly approve public release after checks
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: independent-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    outputs:
+      tag: ${{ steps.release_target.outputs.tag }}
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (inputs.mode == 'prerelease' && inputs.publish))
+    runs-on: ubuntu-latest
+    container:
+      image: registry.fedoraproject.org/fedora:45
+    steps:
+      - name: Install GNOME and release tooling
+        run: |
+          dnf install -y bash ShellCheck dbus-daemon findutils git glib2 gjs gnome-shell grep gzip gawk jq nodejs npm python3 tar unzip util-linux
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Trust only the checked-out workspace
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Resolve explicitly requested release target
+        id: release_target
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            TAG=$(jq -er 'select(.mode == "prerelease" and .publish == true) | .tag' .github/release-request.json)
+          else
+            test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$GITHUB_SHA"
+          fi
+          printf '%s\n' "$TAG" | grep -Ex 'v[1-9][0-9]*'
+          test "$TAG" = "v$(jq -r .version uupd-indicator@projectbluefin.io/metadata.json)"
+          printf 'tag=%s\n' "$TAG" >> "$GITHUB_OUTPUT"
+      - name: Required tests
+        run: |
+          npm ci
+          ./scripts/ci-static.sh
+      - name: Packaged GNOME runtime checks
+        run: |
+          if [ -d /run/systemd/seats ]; then rmdir /run/systemd/seats || true; fi
+          for test in smoke-extension.js prefs-smoke.js lifecycle-smoke.js; do
+            SMOKE_ARCHIVE="$PWD/build-artifacts/uupd-indicator@vyachean.github.io.shell-extension.zip" \
+              SMOKE_TEST_SCRIPT="tests/$test" ./scripts/run-smoke-test.sh
+          done
+      - name: Assemble release assets
+        env:
+          TAG: ${{ steps.release_target.outputs.tag }}
+        run: |
+          set -eu
+          bash scripts/assemble-release.sh "$TAG" "$GITHUB_SHA" release-assets
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: independent-release-assets
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: independent-release-assets
+          path: release-assets
+      - name: Verify assets and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          set -euo pipefail
+          cd release-assets
+          sha256sum -c SHA256SUMS
+          # Check the package identity before any write operation.
+          [[ "$TAG" =~ ^v[1-9][0-9]*$ ]]
+          jq -e --arg tag "$TAG" --arg commit "$GITHUB_SHA" --arg repo "$GH_REPO" '.tag == $tag and .commit == $commit and .repository == $repo' release.json
+          # Fail closed on existing releases and non-monotonic version numbers.
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" --slurp > ../existing-releases.json
+          python3 - "$TAG" <<'PY'
+          import json, re, sys
+          tag = sys.argv[1]
+          version = int(tag[1:])
+          for page in json.load(open("../existing-releases.json")):
+              for release in page:
+                  old = release["tag_name"]
+                  if old == tag:
+                      raise SystemExit("Release already exists; no overwrite")
+                  if not release["draft"] and re.fullmatch(r"v[1-9][0-9]*", old) and int(old[1:]) >= version:
+                      raise SystemExit("Release version must increase")
+          PY
+          # Only an explicit request merged into main may create a new tag.
+          # Never move or replace an existing tag. Fail if main has advanced.
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+            gh api --method POST "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" >/dev/null
+          fi
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
+          # Upload every verified asset to a draft first, then make it public.
+          gh release create "$TAG" ./* --verify-tag --draft --prerelease --title "$TAG (test release)" --notes-file RELEASE-NOTES.md
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
+          gh release edit "$TAG" --draft=false --prerelease --latest=false
+
+  promote:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'promote' && inputs.host_acceptance && inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Verify published candidate and promote without replacing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          ACCEPTED_SHA256: ${{ inputs.accepted_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[1-9][0-9]*$ && "$ACCEPTED_SHA256" =~ ^[a-fA-F0-9]{64}$ ]]
+          candidate_commit=$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)
+          test "$candidate_commit" = "$GITHUB_SHA"
+          gh api "repos/$GH_REPO/releases/tags/$TAG" > candidate.json
+          jq -e --arg tag "$TAG" '.tag_name == $tag and .draft == false and .prerelease == true' candidate.json
+          mkdir assets
+          gh release download "$TAG" --dir assets
+          cd assets
+          sha256sum -c SHA256SUMS
+          jq -e --arg commit "$candidate_commit" --arg tag "$TAG" --arg repo "$GH_REPO" '
+            .commit == $commit and .tag == $tag and .repository == $repo
+            and ("v" + (.version | tostring)) == $tag and .asset == "uupd-indicator.shell-extension.zip"
+          ' release.json
+          actual_sha256=$(sha256sum uupd-indicator.shell-extension.zip | cut -d' ' -f1)
+          test "$actual_sha256" = "$(jq -r .sha256 release.json)"
+          test "$actual_sha256" = "${ACCEPTED_SHA256,,}"
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" --slurp |
+            jq -e --arg tag "$TAG" 'all(.[][]; .draft or .prerelease or (.tag_name | test("^v[1-9][0-9]*$") | not) or ((.tag_name[1:] | tonumber) < ($tag[1:] | tonumber)))'
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$candidate_commit"
+          gh release edit "$TAG" --prerelease=false --latest --title "$TAG"

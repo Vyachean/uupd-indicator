@@ -4,8 +4,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const uuid = "uupd-indicator@projectbluefin.io";
-const source = join(root, uuid);
+const uuid = "uupd-indicator@vyachean.github.io";
+// Retain the historical source-directory name; only the built extension uses the new UUID.
+const source = join(root, "uupd-indicator@projectbluefin.io");
 const dist = join(root, "dist");
 const output = join(dist, uuid);
 
@@ -19,6 +20,9 @@ try {
   });
   for (const asset of ["metadata.json", "stylesheet.css"]) {
     cpSync(join(source, asset), join(staging, asset));
+  }
+  for (const asset of ["LICENSE", "NOTICE"]) {
+    cpSync(join(root, asset), join(staging, asset));
   }
   const schema = "org.gnome.shell.extensions.uupd-indicator.gschema.xml";
   mkdirSync(join(staging, "schemas"));

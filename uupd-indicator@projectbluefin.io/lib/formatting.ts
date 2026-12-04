@@ -1,7 +1,7 @@
 import GLib from "gi://GLib";
 
 export function formatTimestamp(usec: number | null): string | null {
-  if (!usec || usec <= 0)
+  if (!usec || usec <= 0 || !Number.isFinite(usec))
     return null;
 
   try {
@@ -12,12 +12,13 @@ export function formatTimestamp(usec: number | null): string | null {
   }
 }
 
-export function formatElapsedDuration(usec: number | null): string | null {
-  if (!usec || usec <= 0)
+export function formatElapsedDuration(usec: number | null, nowUsec = GLib.get_monotonic_time()): string | null {
+  if (!usec || usec <= 0 || !Number.isFinite(usec))
     return null;
 
-  const nowUsec = GLib.DateTime.new_now_local().to_unix() * 1_000_000;
-  const elapsedSeconds = Math.max(0, Math.floor((nowUsec - usec) / 1_000_000));
+  if (!Number.isFinite(nowUsec) || usec > nowUsec)
+    return null;
+  const elapsedSeconds = Math.floor((nowUsec - usec) / 1_000_000);
   const hours = Math.floor(elapsedSeconds / 3600);
   const minutes = Math.floor((elapsedSeconds % 3600) / 60);
   const seconds = elapsedSeconds % 60;

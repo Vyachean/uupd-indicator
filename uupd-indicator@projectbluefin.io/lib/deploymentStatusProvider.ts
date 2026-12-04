@@ -2,8 +2,6 @@ import Gio from "gi://Gio";
 import GLib from "gi://GLib";
 import type { DeploymentSource, DeploymentStatus } from "./contracts.js";
 
-Gio._promisify(Gio.Subprocess.prototype, "communicate_utf8_async", "communicate_utf8_finish");
-
 export type { DeploymentSource, DeploymentStatus };
 
 export interface DeploymentCheckResult {
@@ -55,36 +53,55 @@ export async function runCommandOutput(
     throw createCancellationError();
 
   let proc: SubprocessLike | null = null;
-  let timeoutId = glib.timeout_add(glib.PRIORITY_DEFAULT, commandTimeoutMs, () => {
-    commandCancellable.cancel();
+  let timeoutId = 0;
+  function clearTimeoutSource(): void {
+    if (timeoutId) {
+      glib.source_remove(timeoutId);
+      timeoutId = 0;
+    }
+  }
+
+  timeoutId = glib.timeout_add(glib.PRIORITY_DEFAULT, commandTimeoutMs, () => {
     timeoutId = 0;
+    commandCancellable.cancel();
     return glib.SOURCE_REMOVE;
   });
   const cancelSignalId = commandCancellable.connect(() => {
+    clearTimeoutSource();
     proc?.force_exit();
   });
 
   try {
-    proc = subprocessFactory(
+    const subprocess = subprocessFactory(
       argv,
       gio.SubprocessFlags.STDOUT_PIPE | gio.SubprocessFlags.STDERR_SILENCE,
     );
-    const [stdout] = await proc.communicate_utf8_async(null, commandCancellable);
+    proc = subprocess;
+    // Use the native callback API without modifying Gio.Subprocess.prototype.
+    const stdout = await new Promise<string>((resolve, reject) => {
+      subprocess.communicate_utf8_async(null, commandCancellable, (_source, result) => {
+        try {
+          const [success, output] = subprocess.communicate_utf8_finish(result);
+          if (!success || typeof output !== "string")
+            reject(new Error(`${argv[0]} did not return status output`));
+          else
+            resolve(output);
+        } catch (error: unknown) {
+          reject(error);
+        }
+      });
+    });
 
-    if (!proc.get_successful())
-      throw new Error(`${argv[0]} exited with status ${proc.get_exit_status()}`);
+    if (isCancelled(commandCancellable))
+      throw createCancellationError();
+    if (!subprocess.get_successful())
+      throw new Error(`${argv[0]} failed`);
 
     return stdout;
-  } catch (error: unknown) {
-    if (commandCancellable.is_cancelled())
-      proc?.force_exit();
-    throw error;
   } finally {
     commandCancellable.disconnect(cancelSignalId);
-    if (timeoutId > 0) {
-      glib.source_remove(timeoutId);
-      timeoutId = 0;
-    }
+    clearTimeoutSource();
+    proc = null;
   }
 }
 
@@ -129,6 +146,48 @@ export function parseRpmOstreeJson(json: unknown): DeploymentStatus {
   return hasBootedDeployment ? "reboot-required" : "unknown";
 }
 
+// The rpm-ostree CLI serializes this same read-only Sysroot property.
+export function readRpmOstreeDeployments(cancellable: Cancellable | null): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    Gio.bus_get(Gio.BusType.SYSTEM, cancellable, (_source, busResult) => {
+      try {
+        const bus = Gio.bus_get_finish(busResult);
+        bus.call(
+          "org.projectatomic.rpmostree1",
+          "/org/projectatomic/rpmostree1/Sysroot",
+          "org.freedesktop.DBus.Properties",
+          "Get",
+          new GLib.Variant("(ss)", ["org.projectatomic.rpmostree1.Sysroot", "Deployments"]),
+          new GLib.VariantType("(v)"),
+          Gio.DBusCallFlags.NONE,
+          COMMAND_TIMEOUT_MS,
+          cancellable,
+          (_connection, result) => {
+            try {
+              const deployments = bus.call_finish(result).get_child_value(0).get_variant();
+              if (deployments.get_type_string() !== "aa{sv}") {
+                resolve(null);
+                return;
+              }
+              const entries = [];
+              for (let i = 0; i < deployments.n_children(); i++) {
+                // GLib returns null for a missing key or mismatched type; the generated binding omits null.
+                const booted = deployments.get_child_value(i).lookup_value("booted", new GLib.VariantType("b")) as GLib.Variant | null;
+                entries.push({ booted: booted?.get_boolean() });
+              }
+              resolve({ deployments: entries });
+            } catch (error: unknown) {
+              reject(error);
+            }
+          },
+        );
+      } catch (error: unknown) {
+        reject(error);
+      }
+    });
+  });
+}
+
 type RunCommandOutput = (argv: string[], cancellable: Cancellable) => Promise<string>;
 
 async function runProbeCommand(
@@ -158,10 +217,12 @@ export async function checkDeploymentStatus(
   {
     findProgramInPath = GLib.find_program_in_path,
     runCommandOutputFn = runCommandOutput,
+    readRpmOstreeDeploymentsFn = readRpmOstreeDeployments,
     now = Date.now,
   }: {
     findProgramInPath?: (command: string) => string | null;
     runCommandOutputFn?: RunCommandOutput;
+    readRpmOstreeDeploymentsFn?: (cancellable: Cancellable | null) => Promise<unknown>;
     now?: () => number;
   } = {},
 ): Promise<DeploymentCheckResult> {
@@ -190,23 +251,17 @@ export async function checkDeploymentStatus(
 
   if (isCancelled(cancellable))
     throw createCancellationError();
-  if (findProgramInPath("rpm-ostree")) {
-    try {
-      if (isCancelled(cancellable))
-        throw createCancellationError();
-      const stdout = await runProbeCommand(
-        ["rpm-ostree", "status", "--json"],
-        cancellable,
-        runCommandOutputFn,
-      );
-      const status = parseRpmOstreeJson(JSON.parse(stdout) as unknown);
-      if (status !== "unknown")
-        return { status, source: "rpm-ostree", checkedAt };
-    } catch (error: unknown) {
-      if (isCancelled(cancellable))
-        throw error;
-      console.warn(`[uupd-indicator] rpm-ostree status check failed: ${errorMessage(error)}`);
-    }
+  // A missing daemon or inaccessible bus is an unavailable capability.
+  try {
+    const deployments = await readRpmOstreeDeploymentsFn(cancellable);
+    if (isCancelled(cancellable))
+      throw createCancellationError();
+    const status = parseRpmOstreeJson(deployments);
+    if (status !== "unknown")
+      return { status, source: "rpm-ostree", checkedAt };
+  } catch (error: unknown) {
+    if (isCancelled(cancellable))
+      throw error;
   }
 
   return { status: "unknown", source: null, checkedAt };

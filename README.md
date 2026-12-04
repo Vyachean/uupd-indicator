@@ -1,8 +1,46 @@
-# Universal Blue Update Indicator
+# Uupd Activity Indicator
 
-`uupd-indicator` is a passive GNOME Shell extension for Bluefin. Its single supported target is **Bluefin with GNOME Shell 51**. It reflects the existing `uupd.service` and `uupd.timer` state in the top bar; it does not manage updates, start updates, or block them.
+`uupd-indicator` is a passive GNOME Shell extension for systems using Universal Blue Update. **Bluefin with GNOME Shell 51** is the primary development and acceptance target. Other GNOME 51 systems with equivalent uupd integration are candidates; real-host verification is still pending. It reflects the existing `uupd.service` and `uupd.timer` state in the top bar; it does not manage updates, start updates, or block them.
 
 Bluefin performs routine updates quietly in the background. The indicator gives users a small amount of context when that work may explain temporary system load, while keeping the automatic update workflow intact.
+
+## Quick start
+
+Install the latest stable release from [GitHub Releases](https://github.com/Vyachean/uupd-indicator/releases), independently of EGO. Open Terminal in your GNOME session and copy each command block separately.
+
+**1. Download the installer (nothing is executed):**
+
+```bash
+curl -q -fLsS --proto '=https' --proto-redir '=https' --max-time 60 -o "$HOME/uupd-indicator-update.sh.download" https://github.com/Vyachean/uupd-indicator/releases/latest/download/uupd-indicator-update.sh && mv -- "$HOME/uupd-indicator-update.sh.download" "$HOME/uupd-indicator-update.sh"
+```
+
+Only continue if the download succeeded. [View the installer source](https://github.com/Vyachean/uupd-indicator/blob/main/uupd-indicator-update.sh) or open the downloaded file in a text editor to review it before running it.
+
+**2. Install:**
+
+```bash
+bash "$HOME/uupd-indicator-update.sh" install
+```
+
+**3. Enable:** Log out and back in, then run:
+
+```bash
+gnome-extensions enable uupd-indicator@vyachean.github.io
+```
+
+### Update later
+
+Copy this command to install the newest compatible stable release:
+
+```bash
+bash "$HOME/uupd-indicator-update.sh" update
+```
+
+Log out and back in after a successful update. Your existing enabled/disabled state and preferences are retained. The same saved script can check, roll back or uninstall the extension. If the installed files need repair, use `bash "$HOME/uupd-indicator-update.sh" update --reinstall`. Download a fresh copy using step 1 if you want to update the installer itself.
+
+If you are migrating from the old UUID, follow the [migration instructions](https://github.com/Vyachean/uupd-indicator#migration-from-the-original-uuid) first. These commands require a published stable release. For an explicitly selected test release, open its [GitHub release page](https://github.com/Vyachean/uupd-indicator/releases) and copy its version-specific download and install commands. A downloaded helper also supports `install --tag v2`, `update --tag v2` and `check --tag v2` (replace v2 with the published tag). Prereleases are never selected by the default update command.
+
+## What it shows
 
 [Screencast](https://github.com/user-attachments/assets/bfa39984-85b9-4b1c-b3bd-faae13dd6f76)
 
@@ -11,19 +49,71 @@ Bluefin performs routine updates quietly in the background. The indicator gives 
 ![on click](/screenshots/screenshot3.png)
 ![restart required](/screenshots/screenshot-reboot-required-indicator.png)
 
-## What it shows
-
 The default `Auto` mode hides the indicator while idle, shows a pulsing icon while automatic updates run, shows a warning when the last run failed, and can show a restart-required icon when a staged deployment requires reboot. `Always` mode keeps a neutral idle icon visible when no higher-priority state applies. Preferences are available from the GNOME Extensions app or with:
 
 ```bash
-gnome-extensions prefs uupd-indicator@projectbluefin.io
+gnome-extensions prefs uupd-indicator@vyachean.github.io
 ```
 
-The extension reports only states it can observe. It does not read the journal or claim exact phases, percentages, or package-level progress. Restart-required is derived from a separate, timeout-bounded `bootc status --json` probe, with `rpm-ostree status --json` as a fallback; unknown probe results do not produce a restart prompt.
+The extension reports only states it can observe. Always mode distinguishes unknown or unavailable uupd data from idle and explicitly disabled automatic updates. An independently confirmed restart requirement can still be displayed. It does not read the journal or claim exact phases, percentages, or package-level progress. Restart-required is derived from a separate, timeout-bounded `bootc status --json` probe, with the read-only rpm-ostree system D-Bus `Deployments` property as a fallback; unknown probe results do not produce a restart prompt. Deployment state is refreshed on enable, update completion, menu open, resume and rpm-ostree Sysroot property changes. External bootc-only changes may not be reflected until a refresh.
 
-## Install
+## Installation details
 
-For the source workflow, requirements are Bluefin with GNOME Shell 51; Node.js 22.13 or newer with npm; `just`; `gnome-extensions`; `glib-compile-schemas`; GJS (for the existing unit tests); and Python 3 (used by install and archive validation). The host must have a logged-in GNOME session for enabling the extension.
+The primary distribution channel is [GitHub Releases](https://github.com/Vyachean/uupd-indicator/releases). GNOME's EGO updater does not manage this extension. Prereleases require successful CI; promotion to stable additionally requires real Bluefin acceptance of the exact published ZIP.
+
+**Requirements:** compatible GNOME Shell, `gnome-extensions`, Bash, `jq`, `flock`, `unzip`, `sha256sum`, `glib-compile-schemas`, standard GNU coreutils and `curl` (online operations only). No root access, Python, Node.js, compiled updater, or source checkout is needed. The helper is an inspectable text script; download it before executing, never pipe remote content to a shell.
+
+Other operations (assuming the helper was saved in your home directory as above):
+
+```bash
+bash "$HOME/uupd-indicator-update.sh" check
+```
+
+```bash
+bash "$HOME/uupd-indicator-update.sh" rollback
+```
+
+```bash
+bash "$HOME/uupd-indicator-update.sh" uninstall
+```
+
+These are explicit user commands, not background jobs. Update and rollback require logout/login to load the new JavaScript. A network, integrity, or compatibility failure must not replace the installed version. The helper retains one previous working copy; uninstall retains settings and rollback data. If the installer reports an interrupted transaction, restore the previous files and enabled state before retrying:
+
+```bash
+bash "$HOME/uupd-indicator-update.sh" recover
+```
+
+Do not delete the saved transaction directory until recovery succeeds.
+
+For offline installation, download the extension ZIP and `release.json` or `SHA256SUMS` from the same release, then provide the published SHA-256 to the helper:
+
+```bash
+bash "$HOME/uupd-indicator-update.sh" install --zip ./uupd-indicator.shell-extension.zip --sha256 YOUR_PUBLISHED_SHA256
+```
+
+Replace the placeholder with the actual 64-character checksum. Alternatively, verify the ZIP against the release checksum and use the standard GNOME installer:
+
+```bash
+gnome-extensions install ./uupd-indicator.shell-extension.zip
+```
+
+For an existing installation, use the helper for rollback and enabled-state preservation, or disable the extension and use `gnome-extensions install --force` followed by logout/login and restore the previous enabled state manually. Do not disable GNOME compatibility checks.
+
+See [independent release process](docs/independent-release.md) for the trust model and publication requirements.
+
+## Migration from the original UUID
+
+The independent fork now uses `uupd-indicator@vyachean.github.io`. The previous UUID `uupd-indicator@projectbluefin.io` belongs to the original project namespace and cannot be upgraded in place. In an existing GNOME session, disable the old extension first:
+
+```bash
+gnome-extensions disable uupd-indicator@projectbluefin.io
+```
+
+Log out and back in before installing or enabling the new UUID (GNOME may keep the old JavaScript/GObject types loaded until logout). Install using the release or development workflow documented here. The GSettings schema ID and path remain unchanged, so existing saved preferences are retained. Verify that the new extension works before optionally uninstalling the old user extension with `gnome-extensions uninstall uupd-indicator@projectbluefin.io`. Do not enable both copies. To roll back, disable the new extension, log out and back in, then re-enable the old copy if still installed. This is a one-time manual migration; subsequent updates use the new UUID.
+
+## Source installation and development updates
+
+For development, use GNOME 51, Node.js 22.13+, npm, just, GJS, Python 3 and GNOME extension/schema tooling. This workflow builds from source and is separate from release installation.
 
 ```bash
 git clone https://github.com/Vyachean/uupd-indicator.git
@@ -32,9 +122,7 @@ npm ci
 just install
 ```
 
-`just install` builds the strict TypeScript sources and installs the generated extension from `dist/uupd-indicator@projectbluefin.io`, then compiles its GSettings schema and enables it. If GNOME Shell does not load it immediately, log out and back in.
-
-## Update
+To update a development checkout:
 
 ```bash
 cd uupd-indicator
@@ -47,7 +135,7 @@ just update
 
 ## Install a verified CI build
 
-The required CI workflow uploads an artifact named `uupd-indicator-gnome51-shell-extension`. The downloaded GitHub artifact is an **outer ZIP wrapper**; inside it is the actual GNOME extension archive, `uupd-indicator@projectbluefin.io.shell-extension.zip`, uploaded from `build-artifacts/`. GNOME's installer needs the inner `*.shell-extension.zip`, which has `metadata.json` at its root. Extract the outer wrapper, then pass the inner archive to `gnome-extensions`. Do not extract the inner extension archive. This route needs no Node.js, npm, or source checkout on the Bluefin host.
+The required CI workflow uploads an artifact named `uupd-indicator-gnome51-shell-extension`. The downloaded GitHub artifact is an **outer ZIP wrapper**; inside it is the actual GNOME extension archive, `uupd-indicator@vyachean.github.io.shell-extension.zip`, uploaded from `build-artifacts/`. GNOME's installer needs the inner `*.shell-extension.zip`, which has `metadata.json` at its root. Extract the outer wrapper, then pass the inner archive to `gnome-extensions`. Do not extract the inner extension archive. This route needs no Node.js, npm, or source checkout on the Bluefin host.
 
 When downloading from the browser, extract the downloaded artifact ZIP into a folder with your file manager's Extract action or with `unzip`:
 
@@ -68,24 +156,24 @@ gh run download "$RUN_ID" \
 First install:
 
 ```bash
-gnome-extensions install ./uupd-ci/uupd-indicator@projectbluefin.io.shell-extension.zip
-gnome-extensions enable uupd-indicator@projectbluefin.io
+gnome-extensions install ./uupd-ci/uupd-indicator@vyachean.github.io.shell-extension.zip
+gnome-extensions enable uupd-indicator@vyachean.github.io
 ```
 
 Update an existing install from a newer verified archive:
 
 ```bash
-gnome-extensions install --force ./uupd-ci/uupd-indicator@projectbluefin.io.shell-extension.zip
-gnome-extensions enable uupd-indicator@projectbluefin.io
+gnome-extensions install --force ./uupd-ci/uupd-indicator@vyachean.github.io.shell-extension.zip
+gnome-extensions enable uupd-indicator@vyachean.github.io
 ```
 
 If GNOME Shell does not load the installed files immediately, log out and back in. CI archive verification covers the package structure; the Bluefin GNOME Shell 51 host check remains pending until a real host acceptance run is recorded.
 
-If `gnome-extensions install` reports that `metadata.json` is missing, the outer GitHub artifact ZIP was passed to it. Extract that wrapper and install the inner `uupd-indicator@projectbluefin.io.shell-extension.zip` shown above.
+If `gnome-extensions install` reports that `metadata.json` is missing, the outer GitHub artifact ZIP was passed to it. Extract that wrapper and install the inner `uupd-indicator@vyachean.github.io.shell-extension.zip` shown above.
 
 ## Development and verification
 
-The extension is written in strict TypeScript and built for GNOME's GJS runtime. The build emits JavaScript into `dist/uupd-indicator@projectbluefin.io`; that generated tree is what packaging and installation use. The extension coordinates systemd state, deployment status, settings, and indicator presentation through separate providers and state/formatting helpers.
+The extension is written in strict TypeScript and built for GNOME's GJS runtime. The build emits JavaScript into `dist/uupd-indicator@vyachean.github.io`; that generated tree is what packaging and installation use. The extension coordinates systemd state, deployment status, settings, and indicator presentation through separate providers and state/formatting helpers.
 
 ```bash
 npm ci
@@ -99,7 +187,7 @@ just package
 
 The packaged-extension smoke tests run under `gnome-shell-test-tool` with isolated XDG directories and private D-Bus buses. The main smoke supplies controlled provider snapshots and checks startup/registration, `Auto`/`Always` state priority, popup rows, dismissal, animation behavior against Shell animation and reduced-motion settings, and cleanup after disable/re-enable. A separate preferences smoke asks GNOME Shell to open the GTK/Adwaita preferences window, checks that it appears with the expected title, and closes it. These tests do not query real systemd units or verify real host settings persistence or preferences interaction. Check CI for results for the current revision; the container tests are diagnostic coverage only. **Real Bluefin GNOME Shell 51 verification remains pending and unverified** until evidence from a real host session is recorded. See [GNOME 51 verification](docs/gnome51-verification.md) for the acceptance procedure and limits of each check.
 
-For porting and review guidance, see the [GNOME Shell 51 extension upgrade guide](https://gjs.guide/extensions/upgrading/gnome-shell-51.html), [EGO review guidelines](https://gjs.guide/extensions/review-guidelines/review-guidelines.html), and [GNOME extension best practices](https://gjs.guide/extensions/review-guidelines/best-practices.html). These are review references; this extension has not received an EGO review or approval.
+For porting and review guidance, see the [GNOME Shell 51 extension upgrade guide](https://gjs.guide/extensions/upgrading/gnome-shell-51.html), [EGO review guidelines](https://gjs.guide/extensions/review-guidelines/review-guidelines.html), and [GNOME extension best practices](https://gjs.guide/extensions/review-guidelines/best-practices.html). These are engineering references; EGO publication or approval is not a release requirement.
 
 Useful helpers:
 
@@ -111,6 +199,6 @@ just uninstall
 
 ## License and credits
 
-GPLv3. Based on the VanillaOS Update Check Extension; thanks to Universal Blue contributors.
+GPLv3; see [LICENSE](LICENSE) and [NOTICE](NOTICE) for attribution and source references. See [independent release process](docs/independent-release.md) for release and maintainer requirements.
 
 Contributions are welcome through issues and pull requests.

@@ -11,6 +11,7 @@ import {
   getShowRebootRequired,
   getVisibilityMode,
   SHOW_REBOOT_REQUIRED_KEY,
+  VISIBILITY_MODE_KEY,
   VISIBILITY_MODE_ALWAYS,
   VISIBILITY_MODE_AUTO,
 } from "./lib/settings.js";
@@ -22,7 +23,7 @@ export default class UupdIndicatorPreferences extends ExtensionPreferences {
       {
         id: VISIBILITY_MODE_AUTO,
         label: _("Auto"),
-        subtitle: _("Show only while updates run or when an update fails"),
+        subtitle: _("Show during updates, failures or when a restart is required"),
       },
       {
         id: VISIBILITY_MODE_ALWAYS,
@@ -43,19 +44,33 @@ export default class UupdIndicatorPreferences extends ExtensionPreferences {
       model: Gtk.StringList.new(visibilityOptions.map(option => option.label)),
     });
 
+    let syncingVisibilityRow = false;
     const syncVisibilityRow = (comboRow: Adw.ComboRow): void => {
       const option = visibilityOptions[comboRow.selected] ?? defaultVisibilityOption;
 
       comboRow.subtitle = option.subtitle;
-      settings.setVisibilityMode(option.id);
+      if (!syncingVisibilityRow)
+        settings.setVisibilityMode(option.id);
     };
 
     const selectedIndex = visibilityOptions.findIndex(
       option => option.id === getVisibilityMode(settings)
     );
+    syncingVisibilityRow = true;
     row.selected = selectedIndex >= 0 ? selectedIndex : 0;
     syncVisibilityRow(row);
+    syncingVisibilityRow = false;
     row.connect("notify::selected", syncVisibilityRow);
+    const visibilitySettingsChangedId = settings.connect(`changed::${VISIBILITY_MODE_KEY}`, () => {
+      const index = visibilityOptions.findIndex(option => option.id === getVisibilityMode(settings));
+      const selected = index >= 0 ? index : 0;
+      if (row.selected === selected)
+        return;
+      syncingVisibilityRow = true;
+      row.selected = selected;
+      syncVisibilityRow(row);
+      syncingVisibilityRow = false;
+    });
 
     const rebootRow = new Adw.SwitchRow({
       title: _("Show restart-required status"),
@@ -91,6 +106,8 @@ export default class UupdIndicatorPreferences extends ExtensionPreferences {
       if (cleanedUp)
         return;
       cleanedUp = true;
+      if (visibilitySettingsChangedId)
+        settings.disconnect(visibilitySettingsChangedId);
       if (rebootSettingsChangedId)
         settings.disconnect(rebootSettingsChangedId);
 

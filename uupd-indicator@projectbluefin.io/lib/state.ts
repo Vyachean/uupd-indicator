@@ -9,7 +9,7 @@ import {
 
 export { VISIBILITY_MODE_ALWAYS, VISIBILITY_MODE_AUTO };
 export type { DeploymentSource, DeploymentStatus, VisibilityMode };
-export type IndicatorMode = "hidden" | "updating" | "failed" | "reboot-required" | "idle";
+export type IndicatorMode = "hidden" | "updating" | "failed" | "reboot-required" | "idle" | "unavailable" | "unknown" | "disabled";
 
 /** Snapshot of the systemd units and deployment probe used by the indicator. */
 export interface ExtensionState {
@@ -31,6 +31,7 @@ export interface ExtensionState {
   serviceExecMainStatus: number | null;
   serviceActiveEnterTimestamp: number | null;
   serviceInactiveEnterTimestamp: number | null;
+  serviceInactiveExitTimestampMonotonic: number | null;
 }
 
 export interface IndicatorStateOptions {
@@ -74,6 +75,7 @@ export function createInitialState(): ExtensionState {
     serviceExecMainStatus: null,
     serviceActiveEnterTimestamp: null,
     serviceInactiveEnterTimestamp: null,
+    serviceInactiveExitTimestampMonotonic: null,
   };
 }
 
@@ -97,6 +99,10 @@ function getServiceStateIconName(mode: IndicatorMode): string {
     return "system-reboot-symbolic";
   case "updating":
     return "folder-download-symbolic";
+  case "unavailable":
+  case "unknown":
+    return "dialog-question-symbolic";
+  case "disabled":
   case "idle":
   case "hidden":
     return "view-refresh-symbolic";
@@ -130,7 +136,14 @@ export function deriveIndicatorState(
   } else if (rebootRequired && showRebootRequired) {
     mode = "reboot-required";
   } else if (visibilityMode === VISIBILITY_MODE_ALWAYS) {
-    mode = "idle";
+    if (state.timerLoadState === "not-found" || state.serviceLoadState === "not-found")
+      mode = "unavailable";
+    else if (!state.timerUnitFileState || !serviceActiveState)
+      mode = "unknown";
+    else if (!timerEnabled)
+      mode = "disabled";
+    else
+      mode = "idle";
   }
 
   return {
