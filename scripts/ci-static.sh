@@ -60,4 +60,14 @@ else
   python3 tests/independent-distribution.py
 fi
 
+echo "==> Assemble and verify complete release assets without publication"
+release_dir="$(mktemp -d)"
+trap 'rm -rf -- "$release_dir"' EXIT
+release_tag="v$(jq -r .version uupd-indicator@projectbluefin.io/metadata.json)"
+bash scripts/assemble-release.sh "$release_tag" "$(git rev-parse HEAD)" "$release_dir/assets"
+tar -tzf "$release_dir/assets/uupd-indicator-$release_tag-source.tar.gz" > "$release_dir/source-files"
+grep -Fxq "uupd-indicator-$release_tag/uupd-indicator-update.sh" "$release_dir/source-files"
+grep -Fxq "uupd-indicator-$release_tag/uupd-indicator@projectbluefin.io/extension.ts" "$release_dir/source-files"
+grep -Fxq "uupd-indicator-$release_tag/LICENSE" "$release_dir/source-files"
+grep -Fq 'bash "$HOME/uupd-indicator-update.sh" install' "$release_dir/assets/RELEASE-NOTES.md"
 echo "==> All CI checks passed"
