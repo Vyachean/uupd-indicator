@@ -1,6 +1,6 @@
 # Universal Blue Update Indicator
 
-`uupd-indicator` is a passive GNOME Shell extension for Bluefin. Its single supported target is **Bluefin with GNOME Shell 51**. It reflects the existing `uupd.service` and `uupd.timer` state in the top bar; it does not manage updates, start updates, or block them.
+`uupd-indicator` is a passive GNOME Shell extension for systems using Universal Blue Update. **Bluefin with GNOME Shell 51** is the primary development and acceptance target. Other GNOME 51 systems with equivalent uupd integration are candidates; real-host verification is still pending. It reflects the existing `uupd.service` and `uupd.timer` state in the top bar; it does not manage updates, start updates, or block them.
 
 Bluefin performs routine updates quietly in the background. The indicator gives users a small amount of context when that work may explain temporary system load, while keeping the automatic update workflow intact.
 
@@ -23,7 +23,7 @@ The extension reports only states it can observe. It does not read the journal o
 
 ## Install
 
-For the source workflow, requirements are Bluefin with GNOME Shell 51; Node.js 22.13 or newer with npm; `just`; `gnome-extensions`; `glib-compile-schemas`; GJS (for the existing unit tests); and Python 3 (used by install and archive validation). The host must have a logged-in GNOME session for enabling the extension.
+For the source workflow, requirements are a GNOME Shell 51 system with compatible uupd integration (Bluefin is the primary target); Node.js 22.13 or newer with npm; `just`; `gnome-extensions`; `glib-compile-schemas`; GJS (for the existing unit tests); and Python 3 (used by install and archive validation). The host must have a logged-in GNOME session for enabling the extension.
 
 ```bash
 git clone https://github.com/Vyachean/uupd-indicator.git
@@ -111,6 +111,6 @@ just uninstall
 
 ## License and credits
 
-GPLv3. Based on the VanillaOS Update Check Extension; thanks to Universal Blue contributors.
+GPLv3; see [LICENSE](LICENSE) and [NOTICE](NOTICE) for attribution and source references. See [EGO submission checklist](docs/ego-submission.md) for release and maintainer requirements.
 
 Contributions are welcome through issues and pull requests.
