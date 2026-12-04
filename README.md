@@ -38,7 +38,9 @@ bash "$HOME/uupd-indicator-update.sh" update
 
 Log out and back in after a successful update. Your existing enabled/disabled state and preferences are retained. The same saved script can check, roll back or uninstall the extension. Download a fresh copy using step 1 if you want to update the installer itself.
 
-If you are migrating from the old UUID, follow the [migration instructions](#migration-from-the-original-uuid) first. These commands require a published stable release; if none exists, use the development/CI workflow below.
+If you are migrating from the old UUID, follow the [migration instructions](https://github.com/Vyachean/uupd-indicator#migration-from-the-original-uuid) first. These commands require a published stable release; if none exists, use the development/CI workflow below.
+
+## What it shows
 
 [Screencast](https://github.com/user-attachments/assets/bfa39984-85b9-4b1c-b3bd-faae13dd6f76)
 
@@ -46,8 +48,6 @@ If you are migrating from the old UUID, follow the [migration instructions](#mig
 ![detail](/screenshots/screenshot2.png)
 ![on click](/screenshots/screenshot3.png)
 ![restart required](/screenshots/screenshot-reboot-required-indicator.png)
-
-## What it shows
 
 The default `Auto` mode hides the indicator while idle, shows a pulsing icon while automatic updates run, shows a warning when the last run failed, and can show a restart-required icon when a staged deployment requires reboot. `Always` mode keeps a neutral idle icon visible when no higher-priority state applies. Preferences are available from the GNOME Extensions app or with:
 
