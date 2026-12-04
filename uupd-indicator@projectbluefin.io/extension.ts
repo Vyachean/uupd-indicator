@@ -28,7 +28,7 @@ export default class UupdIndicatorExtension extends Extension {
       const provider = new SystemdUupdStateProvider();
       this._provider = provider;
       this._deploymentCoordinator = createDeploymentStatusCoordinator(provider, this._settings);
-      this._indicator = new UupdIndicator(0.0, "Universal Blue Update Indicator");
+      this._indicator = new UupdIndicator(0.0, "Uupd Activity Indicator");
       this._indicator.setSettings(this._settings);
       this._indicator.setProvider(provider);
       Main.panel.addToStatusArea(this.uuid, this._indicator);
