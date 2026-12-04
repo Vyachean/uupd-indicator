@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 
 root = Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location("updater", root / "uupd-indicator-update.py")
+spec = importlib.util.spec_from_file_location("updater", root / "scripts/archive_validation.py")
 updater = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(updater)
 
