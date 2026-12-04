@@ -183,7 +183,13 @@ fetch() {
     [[ $(wc -c <"$dest") -le $max ]] || die "Download too large"
     code="${response%%$'\n'*}"
     redirect="${response#*$'\n'}"
-    case "$code" in 200) return;; 301|302|303|307|308) url=$redirect;; *) die "HTTP $code";; esac
+    case "$code" in
+      200) return;;
+      301|302|303|307|308)
+        ((n < 5)) || die "Too many redirects"
+        url=$redirect;;
+      *) die "HTTP $code";;
+    esac
   done
   die "Too many redirects"
 }
