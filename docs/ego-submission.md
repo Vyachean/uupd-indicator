@@ -1,0 +1,25 @@
+# EGO submission checklist
+
+The extension is intended for GNOME Shell 51; Bluefin is the primary host acceptance target. Publication is not yet approved.
+
+## Review references
+
+- [EGO review guidelines](https://gjs.guide/extensions/review-guidelines/review-guidelines.html)
+- [GNOME extension best practices](https://gjs.guide/extensions/review-guidelines/best-practices.html)
+- [Extension metadata and ZIP format](https://gjs.guide/extensions/overview/anatomy.html)
+
+## Runtime and subprocess rationale
+
+Systemd unit state is read over the system D-Bus. The independent deployment probe uses `bootc status --json` first, then `rpm-ostree status --json` when bootc cannot answer. No equivalent common D-Bus interface covering both backends has been established. rpm-ostree does expose a D-Bus API; replacing its fallback with direct, read-only D-Bus access should be evaluated against the CLI's deployment ordering and semantics before changing it.
+
+The probe runs at enable, after an observed service completion, and when restart detection is enabled; not in a periodic command loop. Each call uses an argv array, no shell, no elevated privileges, a bounded timeout and cancellation. Missing tools or inconclusive data do not trigger a restart warning. The extension never starts or controls OS updates. No external binaries or development scripts are shipped inside the extension.
+
+## Release checklist (maintainer)
+
+- [ ] Review all submitted JavaScript and corresponding TypeScript personally; understand each external API, its lifecycle and error paths. EGO permits AI as a development aid, not an unmaintainable AI-generated submission. The maintainer must personally review and approve code and any AI-use notices before upload.
+- [ ] Complete real Bluefin GNOME 51 acceptance (#15), missing-provider regression coverage and compatibility documentation (#16).
+- [ ] Verify upstream attribution (see NOTICE), including whether any additional copyright or modification notices need preservation; check the original indicator's license/history. Verify permission/control of the `projectbluefin.io` UUID namespace and permission for branding. If unavailable, plan a migration to a namespace actually controlled by the maintainer, preserving settings and documenting replacement of the old extension. Do not claim official affiliation or change UUID silently.
+- [ ] Confirm the required CI and diagnostic runtime tests pass for the exact submission revision. Inspect the inner ZIP for readable generated JS, metadata, schema, CSS, LICENSE, NOTICE and required modules only. Do not upload a CI wrapper ZIP.
+- [ ] Confirm no existing conflicting EGO name/UUID, choose an accurate description and screenshot, and upload manually via https://extensions.gnome.org/upload/. EGO assigns numeric version; the package uses version-name for display. Respond to reviewer feedback.
+
+The package includes GPLv3 and source provenance; neither these additions nor passing CI establishes third-party namespace permission or acceptance by EGO.
