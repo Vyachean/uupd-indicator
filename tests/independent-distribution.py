@@ -131,6 +131,19 @@ printf '200\\n'
         self.local(self.newer(), "update", ok=False)
         self.assertEqual(self.version(), META["version"])
 
+    def test_release_assets(self):
+        out = self.home / "release"
+        cmd = ["python3", str(ROOT / "scripts/prepare-release.py")]
+        archive = str(ROOT / "build-artifacts" / ASSET)
+        tag = f"v{META['version']}"
+        subprocess.run(cmd + [tag, "a" * 40, archive, str(out)], check=True)
+        self.assertEqual((out / "uupd-indicator-update.sh").read_bytes(),
+                         (ROOT / "uupd-indicator-update.sh").read_bytes())
+        self.assertEqual(json.loads((out / "release.json").read_text())["sha256"], digest(DATA))
+        self.assertFalse((out / "uupd-indicator-update.py").exists())
+        p = subprocess.run(cmd + ["v999999", "a" * 40, archive, str(out)], capture_output=True)
+        self.assertNotEqual(p.returncode, 0)
+
     def test_online(self):
         repo = "Vyachean/uupd-indicator"
         tag = f"v{META['version']}"
