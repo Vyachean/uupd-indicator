@@ -33,6 +33,7 @@ export function createDeploymentStatusCoordinator(
   let prevServiceBusy = false;
   let activeCancellable: Cancellable | null = null;
   let sleepSignalId = 0;
+  let deploymentSignalId = 0;
   let sleepBus: Gio.DBusConnection | null = null;
 
   function isCurrentCheck(cancellable: Cancellable): boolean {
@@ -105,6 +106,16 @@ export function createDeploymentStatusCoordinator(
       });
   } catch { /* logind is optional; menu and service events still refresh */ }
 
+  // External rpm-ostree operations can change deployment state without uupd.
+  // Subscribe without activating the daemon or polling. bootc-only external
+  // changes still rely on menu, resume and uupd completion refreshes.
+  try {
+    sleepBus ??= Gio.DBus.system;
+    deploymentSignalId = sleepBus.signal_subscribe("org.projectatomic.rpmostree1",
+      "org.freedesktop.DBus.Properties", "PropertiesChanged", "/org/projectatomic/rpmostree1/Sysroot",
+      "org.projectatomic.rpmostree1.Sysroot", Gio.DBusSignalFlags.NONE, () => { void check(); });
+  } catch { /* rpm-ostree is optional */ }
+
   void check();
 
   return {
@@ -115,6 +126,9 @@ export function createDeploymentStatusCoordinator(
       activeCancellable = null;
       if (sleepSignalId && sleepBus)
         sleepBus.signal_unsubscribe(sleepSignalId);
+      if (deploymentSignalId && sleepBus)
+        sleepBus.signal_unsubscribe(deploymentSignalId);
+      deploymentSignalId = 0;
       sleepSignalId = 0;
       sleepBus = null;
       provider.disconnect(stateSignalId);
