@@ -128,13 +128,13 @@ export const UupdIndicator = GObject.registerClass(
 
     override _init(
       optionsOrAlignment: Partial<PanelMenu.Button.ConstructorProps> | number = 0.0,
-      nameText = _("Universal Blue Update Indicator"),
+      nameText = _("Uupd Activity Indicator"),
       dontCreateMenu = false,
     ): void {
       if (typeof optionsOrAlignment === "number")
         super._init(optionsOrAlignment, nameText, dontCreateMenu);
       else
-        super._init(0.0, _("Universal Blue Update Indicator"));
+        super._init(0.0, _("Uupd Activity Indicator"));
       this._destroyed = false;
       this._provider = null;
       this._providerChangedId = null;
@@ -317,7 +317,7 @@ export const UupdIndicator = GObject.registerClass(
     _updateIdlePopup(state: ExtensionState, derivedState: DerivedIndicatorState): void {
       const { status, automaticUpdates, nextCheck } = this._rows;
 
-      this._titleItem.label.text = _("Universal Blue Update Indicator");
+      this._titleItem.label.text = _("Uupd Activity Indicator");
       this._setRowVisible(status, _("Status"), _("Idle"));
       this._setRowVisible(
         automaticUpdates,
