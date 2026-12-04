@@ -3,7 +3,9 @@ Universal Blue Update Indicator (uupd-indicator)
 License: GNU General Public License, version 3 (see LICENSE).
 Existing source attribution: Universal Blue Contributors, copyright 2025.
 Based on Vanilla OS On-going Update Check:
-https://github.com/Vanilla-OS/vso-gnome-ext
+Copyright 2023 Vanilla OS Contributors <https://github.com/vanilla-os/>
+Upstream source (GPLv3 notice):
+https://github.com/Vanilla-OS/vso-gnome-ext/blob/c8f91eb16ace34bd0ba4033bb7b7493b33cca39b/vso@vanillaos.org/extension.js
 Original indicator announcement:
 https://github.com/ublue-os/bluefin/discussions/3782
 Maintained fork and corresponding TypeScript source/build instructions:
