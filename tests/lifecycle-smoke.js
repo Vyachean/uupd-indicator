@@ -4,8 +4,8 @@ import System from "system";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as Scripting from "resource:///org/gnome/shell/ui/scripting.js";
 
-const UUID = "uupd-indicator@projectbluefin.io";
-const EXPECTED_PREFS_TITLE = "Universal Blue Update Indicator";
+const UUID = "uupd-indicator@vyachean.github.io";
+const EXPECTED_PREFS_TITLE = "Uupd Activity Indicator";
 const ITERATIONS = 5;
 
 function assert(condition, message) {
