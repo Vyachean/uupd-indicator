@@ -2,7 +2,9 @@
  * License: GPLv3
  * Authors:
  *  Universal Blue Contributors
- * Based on: VanillaOS Update Check Extension
+ * Based on: Vanilla OS On-going Update Check
+ * Copyright 2023 Vanilla OS Contributors <https://github.com/vanilla-os/>
+ * See NOTICE for upstream and source references.
  * Copyright: 2025
  */
 
