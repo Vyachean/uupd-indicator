@@ -1,7 +1,7 @@
 {
-  "name": "Universal Blue Update Indicator",
-  "description": "Shows automatic update activity, failures and confirmed restart-required status in the GNOME top bar.\n\nDesigned for Bluefin and other compatible Universal Blue systems. Update activity requires systemd with uupd.service and uupd.timer; restart detection uses bootc or the rpm-ostree D-Bus service when available. Does not start or manage OS updates.",
-  "uuid": "uupd-indicator@projectbluefin.io",
+  "name": "Uupd Activity Indicator",
+  "description": "Shows automatic update activity, failures and confirmed restart-required status in the GNOME top bar.\n\nRequires systemd with uupd.service and uupd.timer for update activity. Restart detection uses bootc or the rpm-ostree D-Bus service when available. Does not start or manage OS updates. Independent fork of the original update indicator.",
+  "uuid": "uupd-indicator@vyachean.github.io",
   "url": "https://github.com/Vyachean/uupd-indicator",
   "settings-schema": "org.gnome.shell.extensions.uupd-indicator",
   "shell-version": [
