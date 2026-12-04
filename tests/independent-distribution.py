@@ -63,7 +63,7 @@ while [ "$#" -gt 0 ]; do
   case "$1" in -o) dest=$2; shift 2;; --) shift; break;; *) shift;; esac
 done
 case "$1" in
-*/releases/latest) cp "$TEST_HOME/latest.json" "$dest";;
+*/releases/latest|*/releases/tags/*) cp "$TEST_HOME/latest.json" "$dest";;
 */release.json) cp "$TEST_HOME/manifest.json" "$dest";;
 *.shell-extension.zip) cp "$TEST_HOME/remote.zip" "$dest";;
 *) exit 1;;
@@ -231,6 +231,13 @@ exec /usr/bin/mv "$@"
         latest["prerelease"] = True
         (self.home / "latest.json").write_text(json.dumps(latest))
         self.run_helper("check", ok=False)
+        self.assertIn("Selected prerelease", self.run_helper("check", "--tag", tag).stdout)
+        self.run_helper("update", "--tag", tag, "--reinstall")
+        self.run_helper("check", "--tag", "v999999", ok=False)
+        latest["draft"] = True
+        (self.home / "latest.json").write_text(json.dumps(latest))
+        self.run_helper("check", "--tag", tag, ok=False)
+        self.run_helper("check", "--tag", "../invalid", ok=False)
 
 if __name__ == "__main__":
     unittest.main()
