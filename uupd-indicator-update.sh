@@ -59,6 +59,10 @@ recover_transaction() {
   original_enabled=$(cat -- "$tx/pending") || return 1
   [[ "$original_enabled" == 0 || "$original_enabled" == 1 ]] || return 1
   enabled_now=$(gnome-extensions list --enabled) || return 1
+  if [[ "$original_enabled" == 1 ]] && grep -Fxq "$legacy" <<<"$enabled_now"; then
+    printf 'Disable %s and log out/in before recovery\n' "$legacy" >&2
+    return 1
+  fi
   if grep -Fxq "$uuid" <<<"$enabled_now"; then
     gnome-extensions disable "$uuid" || return 1
   fi
@@ -252,7 +256,7 @@ mv -T -- "$tmp/plan" "$tmp/pending"
 recover() {
   local result=$?
   trap - EXIT
-  if ((result)); then
+  if ((result)) && [[ -f "$tmp/pending" ]]; then
     recover_transaction "$tmp" || printf 'Recovery incomplete; snapshots preserved at %s\n' "$tmp" >&2
   fi
   cleanup
