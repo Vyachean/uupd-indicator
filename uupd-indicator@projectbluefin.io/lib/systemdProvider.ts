@@ -307,19 +307,32 @@ export const SystemdUupdStateProvider = GObject.registerClass(
       const current = () => !this._destroyed && this._generation === generation;
       const managerCall = (method: string, args: GLib.Variant | null, signature: string) =>
         call(bus, MANAGER_PATH, MANAGER, method, args, signature, cancellable);
+      let partialFailure = false;
+      const remoteError = (error: unknown): string | null =>
+        error instanceof GLib.Error ? Gio.DBusError.get_remote_error(error) : null;
       const read = async (path: string, iface: string) => {
         try {
           return properties(await call(bus, path, PROPERTIES, "GetAll", new GLib.Variant("(s)", [iface]), "(a{sv})", cancellable));
-        } catch { return {}; }
+        } catch (error: unknown) {
+          const remote = remoteError(error);
+          // An unloaded unit is normal. Its next UnitNew event triggers a refresh.
+          if (remote !== "org.freedesktop.DBus.Error.UnknownObject"
+              && remote !== "org.freedesktop.systemd1.NoSuchUnit")
+            partialFailure = true;
+          return {};
+        }
       };
       const readFileState = async (unit: string): Promise<{ value: string | null; missing: boolean }> => {
         try {
           const result = await managerCall("GetUnitFileState", new GLib.Variant("(s)", [unit]), "(s)");
           return { value: result.get_child_value(0).get_string()[0], missing: false };
         } catch (error: unknown) {
-          const remote = error instanceof GLib.Error ? Gio.DBusError.get_remote_error(error) : null;
-          return { value: null, missing: remote === "org.freedesktop.DBus.Error.FileNotFound"
-            || remote === "org.freedesktop.systemd1.NoSuchUnit" };
+          const remote = remoteError(error);
+          const missing = remote === "org.freedesktop.DBus.Error.FileNotFound"
+            || remote === "org.freedesktop.systemd1.NoSuchUnit";
+          if (!missing)
+            partialFailure = true;
+          return { value: null, missing };
         }
       };
       try {
@@ -359,7 +372,15 @@ export const SystemdUupdStateProvider = GObject.registerClass(
         };
         nextState.serviceState = nextState.serviceActiveState ?? null;
         this._setState({ ...this.getState(), ...nextState });
-        this._retryDelay = 1000;
+        if (partialFailure) {
+          this._retry();
+        } else {
+          if (this._retryId) {
+            GLib.source_remove(this._retryId);
+            this._retryId = 0;
+          }
+          this._retryDelay = 1000;
+        }
       } catch (error: unknown) {
         if (current()) {
           this._clearSystemdState();
