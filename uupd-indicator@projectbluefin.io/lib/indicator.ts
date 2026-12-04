@@ -287,30 +287,27 @@ export const UupdIndicator = GObject.registerClass(
       this._updateIndicatorState();
     }
 
-    _startIconAnimation() {
+    _startIconAnimation(): void {
       if (this._destroyed || this._iconAnimation || !this._animationsEnabled())
         return;
 
-      this._iconAnimation = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 80, () => {
-        if (this._destroyed)
-          return GLib.SOURCE_REMOVE;
-
-        this._pulseOpacity += this._pulseDirection * 8;
-
-        if (this._pulseOpacity <= 100) {
-          this._pulseDirection = 1;
-          this._pulseOpacity = 100;
-        } else if (this._pulseOpacity >= 255) {
-          this._pulseDirection = -1;
-          this._pulseOpacity = 255;
-        }
-
+      // One compositor-driven easing transition per half-cycle instead of
+      // continuously restarting short transitions at 80 ms intervals.
+      const halfCycleMs = 1600;
+      const animate = (): void => {
+        this._pulseOpacity = this._pulseDirection < 0 ? 100 : 255;
+        this._pulseDirection *= -1;
         this._icon.ease({
           opacity: this._pulseOpacity,
-          duration: 80,
+          duration: halfCycleMs,
           mode: Clutter.AnimationMode.LINEAR,
         });
-
+      };
+      animate();
+      this._iconAnimation = GLib.timeout_add(GLib.PRIORITY_DEFAULT, halfCycleMs, () => {
+        if (this._destroyed)
+          return GLib.SOURCE_REMOVE;
+        animate();
         return GLib.SOURCE_CONTINUE;
       });
     }
@@ -329,6 +326,8 @@ export const UupdIndicator = GObject.registerClass(
       if (!this._destroyed) {
         this._icon.remove_all_transitions();
         this._icon.opacity = 255;
+        this._pulseOpacity = 255;
+        this._pulseDirection = -1;
       }
     }
 
