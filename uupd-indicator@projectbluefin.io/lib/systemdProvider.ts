@@ -127,6 +127,10 @@ function closeBus(bus: Gio.DBusConnection): void {
   });
 }
 
+function remoteError(error: unknown): string | null {
+  return error instanceof GLib.Error ? Gio.DBusError.get_remote_error(error) : null;
+}
+
 function properties(reply: GLib.Variant | null): Record<string, unknown> {
   if (!reply)
     return {};
@@ -307,9 +311,7 @@ export const SystemdUupdStateProvider = GObject.registerClass(
       const current = () => !this._destroyed && this._generation === generation;
       const managerCall = (method: string, args: GLib.Variant | null, signature: string) =>
         call(bus, MANAGER_PATH, MANAGER, method, args, signature, cancellable);
-      let partialFailure = false;
-      const remoteError = (error: unknown): string | null =>
-        error instanceof GLib.Error ? Gio.DBusError.get_remote_error(error) : null;
+      const failures = { partial: false };
       const read = async (path: string, iface: string) => {
         try {
           return properties(await call(bus, path, PROPERTIES, "GetAll", new GLib.Variant("(s)", [iface]), "(a{sv})", cancellable));
@@ -318,7 +320,7 @@ export const SystemdUupdStateProvider = GObject.registerClass(
           // An unloaded unit is normal. Its next UnitNew event triggers a refresh.
           if (remote !== "org.freedesktop.DBus.Error.UnknownObject"
               && remote !== "org.freedesktop.systemd1.NoSuchUnit")
-            partialFailure = true;
+            failures.partial = true;
           return {};
         }
       };
@@ -331,7 +333,7 @@ export const SystemdUupdStateProvider = GObject.registerClass(
           const missing = remote === "org.freedesktop.DBus.Error.FileNotFound"
             || remote === "org.freedesktop.systemd1.NoSuchUnit";
           if (!missing)
-            partialFailure = true;
+            failures.partial = true;
           return { value: null, missing };
         }
       };
@@ -372,7 +374,7 @@ export const SystemdUupdStateProvider = GObject.registerClass(
         };
         nextState.serviceState = nextState.serviceActiveState ?? null;
         this._setState({ ...this.getState(), ...nextState });
-        if (partialFailure) {
+        if (failures.partial) {
           this._retry();
         } else {
           if (this._retryId) {
