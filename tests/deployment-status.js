@@ -34,12 +34,12 @@ assert(
 );
 
 assert(
-  parseBootcJson({ status: { staged: { image: {}, downloadOnly: true } } }) === "clean",
+  parseBootcJson({ status: { booted: {}, staged: { image: {}, downloadOnly: true } } }) === "clean",
   "bootc: download-only staged image is not queued for the next boot",
 );
 
 assert(
-  parseBootcJson({ status: { staged: { image: {}, downloadOnly: "true" } } }) === "unknown",
+  parseBootcJson({ status: { booted: {}, staged: { image: {}, downloadOnly: "true" } } }) === "unknown",
   "bootc: invalid downloadOnly field should be unknown",
 );
 
