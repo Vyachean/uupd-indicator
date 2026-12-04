@@ -309,6 +309,16 @@ export const SystemdUupdStateProvider = GObject.registerClass(
           return properties(await call(bus, path, PROPERTIES, "GetAll", new GLib.Variant("(s)", [iface]), "(a{sv})", cancellable));
         } catch { return {}; }
       };
+      const readFileState = async (unit: string): Promise<{ value: string | null; missing: boolean }> => {
+        try {
+          const result = await managerCall("GetUnitFileState", new GLib.Variant("(s)", [unit]), "(s)");
+          return { value: result.get_child_value(0).get_string()[0], missing: false };
+        } catch (error: unknown) {
+          const remote = error instanceof GLib.Error ? Gio.DBusError.get_remote_error(error) : null;
+          return { value: null, missing: remote === "org.freedesktop.DBus.Error.FileNotFound"
+            || remote === "org.freedesktop.systemd1.NoSuchUnit" };
+        }
+      };
       try {
         if (!this._subscribed) {
           await managerCall("Subscribe", null, "()");
@@ -317,24 +327,24 @@ export const SystemdUupdStateProvider = GObject.registerClass(
           this._subscribed = true;
         }
         // Observe only loaded units; UnitNew/UnitRemoved trigger new snapshots.
-        const [timerUnit, timerType, serviceUnit, serviceType, fileState] = await Promise.all([
+        const [timerUnit, timerType, serviceUnit, serviceType, timerFile, serviceFile] = await Promise.all([
           read(DBUS_TIMER_PATH, "org.freedesktop.systemd1.Unit"),
           read(DBUS_TIMER_PATH, "org.freedesktop.systemd1.Timer"),
           read(DBUS_SERVICE_PATH, "org.freedesktop.systemd1.Unit"),
           read(DBUS_SERVICE_PATH, "org.freedesktop.systemd1.Service"),
-          managerCall("GetUnitFileState", new GLib.Variant("(s)", ["uupd.timer"]), "(s)")
-            .then(result => result.get_child_value(0).get_string()[0]).catch(() => null),
+          readFileState("uupd.timer"),
+          readFileState("uupd.service"),
         ]);
         if (!current())
           return;
         const nextState: Partial<ExtensionState> = {
-          timerLoadState: normalizeOptionalString(timerUnit.LoadState),
-          timerUnitFileState: fileState,
+          timerLoadState: normalizeOptionalString(timerUnit.LoadState) ?? (timerFile.missing ? "not-found" : null),
+          timerUnitFileState: timerFile.value,
           timerActiveState: normalizeOptionalString(timerUnit.ActiveState),
           timerSubState: normalizeOptionalString(timerUnit.SubState),
           timerNextElapseUSecRealtime: normalizeOptionalNumber(timerType.NextElapseUSecRealtime),
           timerLastTriggerUSec: normalizeOptionalNumber(timerType.LastTriggerUSec),
-          serviceLoadState: normalizeOptionalString(serviceUnit.LoadState),
+          serviceLoadState: normalizeOptionalString(serviceUnit.LoadState) ?? (serviceFile.missing ? "not-found" : null),
           serviceActiveState: normalizeOptionalString(serviceUnit.ActiveState),
           serviceSubState: normalizeOptionalString(serviceUnit.SubState),
           serviceResult: normalizeOptionalString(serviceType.Result),
@@ -342,7 +352,7 @@ export const SystemdUupdStateProvider = GObject.registerClass(
           serviceActiveEnterTimestamp: normalizeOptionalNumber(serviceUnit.ActiveEnterTimestamp),
           serviceInactiveEnterTimestamp: normalizeOptionalNumber(serviceUnit.InactiveEnterTimestamp),
           serviceInactiveExitTimestampMonotonic: normalizeOptionalNumber(serviceUnit.InactiveExitTimestampMonotonic),
-          timerEnabled: fileState === "enabled" || fileState === "enabled-runtime",
+          timerEnabled: timerFile.value === "enabled" || timerFile.value === "enabled-runtime",
         };
         nextState.serviceState = nextState.serviceActiveState ?? null;
         this._setState({ ...this.getState(), ...nextState });
