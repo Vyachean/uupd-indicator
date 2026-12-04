@@ -2,8 +2,6 @@ import Gio from "gi://Gio";
 import GLib from "gi://GLib";
 import type { DeploymentSource, DeploymentStatus } from "./contracts.js";
 
-Gio._promisify(Gio.Subprocess.prototype, "communicate_utf8_async", "communicate_utf8_finish");
-
 export type { DeploymentSource, DeploymentStatus };
 
 export interface DeploymentCheckResult {
@@ -55,36 +53,55 @@ export async function runCommandOutput(
     throw createCancellationError();
 
   let proc: SubprocessLike | null = null;
-  let timeoutId = glib.timeout_add(glib.PRIORITY_DEFAULT, commandTimeoutMs, () => {
-    commandCancellable.cancel();
+  let timeoutId = 0;
+  function clearTimeoutSource(): void {
+    if (timeoutId) {
+      glib.source_remove(timeoutId);
+      timeoutId = 0;
+    }
+  }
+
+  timeoutId = glib.timeout_add(glib.PRIORITY_DEFAULT, commandTimeoutMs, () => {
     timeoutId = 0;
+    commandCancellable.cancel();
     return glib.SOURCE_REMOVE;
   });
   const cancelSignalId = commandCancellable.connect(() => {
+    clearTimeoutSource();
     proc?.force_exit();
   });
 
   try {
-    proc = subprocessFactory(
+    const subprocess = subprocessFactory(
       argv,
       gio.SubprocessFlags.STDOUT_PIPE | gio.SubprocessFlags.STDERR_SILENCE,
     );
-    const [stdout] = await proc.communicate_utf8_async(null, commandCancellable);
+    proc = subprocess;
+    // Use the native callback API without modifying Gio.Subprocess.prototype.
+    const stdout = await new Promise<string>((resolve, reject) => {
+      subprocess.communicate_utf8_async(null, commandCancellable, (_source, result) => {
+        try {
+          const [success, output] = subprocess.communicate_utf8_finish(result);
+          if (!success || output === null)
+            reject(new Error(`${argv[0]} did not return status output`));
+          else
+            resolve(output);
+        } catch (error: unknown) {
+          reject(error);
+        }
+      });
+    });
 
-    if (!proc.get_successful())
-      throw new Error(`${argv[0]} exited with status ${proc.get_exit_status()}`);
+    if (isCancelled(commandCancellable))
+      throw createCancellationError();
+    if (!subprocess.get_successful())
+      throw new Error(`${argv[0]} failed`);
 
     return stdout;
-  } catch (error: unknown) {
-    if (commandCancellable.is_cancelled())
-      proc?.force_exit();
-    throw error;
   } finally {
     commandCancellable.disconnect(cancelSignalId);
-    if (timeoutId > 0) {
-      glib.source_remove(timeoutId);
-      timeoutId = 0;
-    }
+    clearTimeoutSource();
+    proc = null;
   }
 }
 
