@@ -82,7 +82,7 @@ export async function runCommandOutput(
       subprocess.communicate_utf8_async(null, commandCancellable, (_source, result) => {
         try {
           const [success, output] = subprocess.communicate_utf8_finish(result);
-          if (!success || output === null)
+          if (!success || typeof output !== "string")
             reject(new Error(`${argv[0]} did not return status output`));
           else
             resolve(output);
