@@ -327,10 +327,11 @@ if (!GLib.find_program_in_path("bootc") && !GLib.find_program_in_path("rpm-ostre
     commandTimeoutMs: 1,
     subprocessFactory() {
       return {
-        async communicate_utf8_async(_stdin, cancellable) {
-          return new Promise((resolve, reject) => {
-            cancellable.connect(() => reject(new Error("cancelled")));
-          });
+        communicate_utf8_async(_stdin, cancellable, callback) {
+          cancellable.connect(() => Promise.resolve().then(() => callback(null, null)));
+        },
+        communicate_utf8_finish() {
+          throw new Error("cancelled");
         },
         force_exit() {
           forceExitCalls++;
@@ -355,4 +356,60 @@ if (!GLib.find_program_in_path("bootc") && !GLib.find_program_in_path("rpm-ostre
   assert(sourceRemoveCalls === 0, "Expired timeout source should not be removed again in finally");
   assert(forceExitCalls >= 1, "Cancelled timed out command should force-exit the subprocess");
   assert(disconnectCalls === 1, "runCommandOutput should disconnect its cancellable handler during cleanup");
+}
+
+  
+// A real GIO subprocess exercises the unmodified callback/finish API.
+const echo = GLib.find_program_in_path("echo");
+assert(echo !== null, "echo is required by this test");
+assert((await runCommandOutput([echo, "probe"])).trim() === "probe",
+  "native communicate_utf8 callback should return stdout");
+
+// Cancelling a running probe removes the timeout immediately, not after
+// its asynchronous completion. This is required when the extension is disabled.
+{
+  const cancellable = new FakeCancellable();
+  let active = false;
+  let exited = false;
+  let finish;
+  const pending = runCommandOutput(["fake-command"], cancellable, {
+    glib: {
+      PRIORITY_DEFAULT: 0,
+      SOURCE_REMOVE: false,
+      timeout_add() {
+        active = true;
+        return 1;
+      },
+      source_remove() {
+        assert(active, "timeout must only be removed once");
+        active = false;
+        return true;
+      },
+    },
+    gio: { SubprocessFlags: { STDOUT_PIPE: 1, STDERR_SILENCE: 2 } },
+    subprocessFactory() {
+      return {
+        communicate_utf8_async(_stdin, _cancellable, callback) {
+          finish = () => callback(null, null);
+        },
+        communicate_utf8_finish() {
+          throw new Error("cancelled");
+        },
+        force_exit() {
+          exited = true;
+        },
+      };
+    },
+  });
+  cancellable.cancel();
+  assert(!active, "cancellation must immediately remove the timeout");
+  assert(exited, "cancellation must terminate the subprocess");
+  finish();
+  let rejected = false;
+  try {
+    await pending;
+  } catch {
+    rejected = true;
+  }
+  assert(rejected, "cancelled subprocess should reject");
 }
