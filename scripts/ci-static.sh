@@ -52,4 +52,7 @@ fi
 echo "==> Build and verify GNOME extension archive"
 OUTPUT_DIR="$REPO_ROOT/build-artifacts" SKIP_BUILD=1 bash scripts/package-extension.sh
 
+echo "==> Test standalone release installer and manifest"
+python3 tests/independent-distribution.py
+
 echo "==> All CI checks passed"
