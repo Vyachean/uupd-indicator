@@ -23,7 +23,7 @@ npm run lint
 just package
 ```
 
-`just package` writes and verifies `build-artifacts/uupd-indicator@projectbluefin.io.shell-extension.zip`. Required static CI runs from `.github/workflows/ci.yml`; its installable archive is uploaded as `uupd-indicator-gnome51-shell-extension`. The hosted smoke workflow uses a Fedora container and is explicitly diagnostic, not Bluefin host acceptance. Static CI retains GJS unit tests for settings fallback, deployment-status parsing, coordinator/state behavior, plus a separate mocked D-Bus adapter simulation described below.
+`just package` writes and verifies `build-artifacts/uupd-indicator@vyachean.github.io.shell-extension.zip`. Required static CI runs from `.github/workflows/ci.yml`; its installable archive is uploaded as `uupd-indicator-gnome51-shell-extension`. The hosted smoke workflow uses a Fedora container and is explicitly diagnostic, not Bluefin host acceptance. Static CI retains GJS unit tests for settings fallback, deployment-status parsing, coordinator/state behavior, plus a separate mocked D-Bus adapter simulation described below.
 
 `npm run lint` runs Oxlint with type-aware TypeScript rules enabled through `oxlint-tsgolint` (`typeAware` and `typeCheck` in `.oxlintrc.json`). `npm run typecheck` separately runs the TypeScript compiler.
 
@@ -34,7 +34,7 @@ The hosted Fedora 45 smoke workflow runs the indicator, preferences, and lifecyc
 To run the preferences smoke locally after building the archive with `just package`:
 
 ```bash
-SMOKE_ARCHIVE="$PWD/build-artifacts/uupd-indicator@projectbluefin.io.shell-extension.zip" \
+SMOKE_ARCHIVE="$PWD/build-artifacts/uupd-indicator@vyachean.github.io.shell-extension.zip" \
   SMOKE_TEST_SCRIPT=tests/prefs-smoke.js \
   ./scripts/run-smoke-test.sh
 ```
@@ -42,7 +42,7 @@ SMOKE_ARCHIVE="$PWD/build-artifacts/uupd-indicator@projectbluefin.io.shell-exten
 The repeated lifecycle smoke uses the same archive:
 
 ```bash
-SMOKE_ARCHIVE="$PWD/build-artifacts/uupd-indicator@projectbluefin.io.shell-extension.zip" \
+SMOKE_ARCHIVE="$PWD/build-artifacts/uupd-indicator@vyachean.github.io.shell-extension.zip" \
   SMOKE_TEST_SCRIPT=tests/lifecycle-smoke.js \
   ./scripts/run-smoke-test.sh
 ```
@@ -62,12 +62,12 @@ Run these steps in a real logged-in Bluefin GNOME Shell 51 session. They are obs
 
    Confirm this is Bluefin and GNOME Shell 51.
 
-2. Install/update either from source with the README commands or from the verified CI ZIP using the README's `gnome-extensions install` steps. The CI ZIP route needs no Node.js on the Bluefin host. Enable the extension, then log out and back in if the session does not load changed files.
+2. If migrating from the original UUID, follow the README migration steps first. Install/update either from source with the README commands or from the verified CI ZIP using the README's `gnome-extensions install` steps. The CI ZIP route needs no Node.js on the Bluefin host. Enable the extension, then log out and back in if the session does not load changed files.
 
 3. Confirm the extension identity, enabled state, and installed path:
 
    ```bash
-   gnome-extensions info uupd-indicator@projectbluefin.io
+   gnome-extensions info uupd-indicator@vyachean.github.io
    just status
    ```
 
@@ -108,7 +108,7 @@ For a read-only diagnostic report, `./scripts/collect-host-diagnostics.sh` write
 
 ## Architecture and status signals
 
-The generated bundle lives at `dist/uupd-indicator@projectbluefin.io`; package/install recipes consume this build output. TypeScript modules separate state and formatting logic from the systemd and deployment status providers, while the extension entry point connects those providers to GNOME Shell presentation and preferences.
+The generated bundle lives at `dist/uupd-indicator@vyachean.github.io`; package/install recipes consume this build output. TypeScript modules separate state and formatting logic from the systemd and deployment status providers, while the extension entry point connects those providers to GNOME Shell presentation and preferences.
 
 The extension observes the systemd `uupd.service` / `uupd.timer` state and does not parse `journalctl` or claim exact update phases, percentages, or package-level progress. Failed service runs can show a warning using systemd result and exit-status details when available. Restart-required state is evaluated separately from service completion through a timeout-bounded deployment status probe (`bootc status --json`, then rpm-ostree D-Bus `Deployments` fallback). If the probe cannot establish a state, the restart status remains unknown and no reboot icon is shown.
 
