@@ -181,100 +181,95 @@ class FakeCancellable {
   }
 }
 
-// --- checkDeploymentStatus: missing-command handling ---
-// This sandbox/CI runner does not have bootc or rpm-ostree installed, which lets us
-// verify the missing-command path silently skips both checks without warning.
-
-if (!GLib.find_program_in_path("bootc") && !GLib.find_program_in_path("rpm-ostree")) {
-  // console.warn is read-only in this gjs environment and cannot be stubbed, so this
-  // only verifies the resolved status; absence of warning output is checked by reading
-  // the test's own stderr output manually (no Gjs-WARNING lines for "bootc"/"rpm-ostree").
-  const result = await checkDeploymentStatus();
-
-  assert(
-    result.status === "unknown" && result.source === null,
-    "checkDeploymentStatus should report unknown/null source when neither tool is installed"
-  );
-} else {
-  console.warn(
-    "[uupd-indicator tests] Skipping missing-command test: bootc or rpm-ostree is installed on this runner"
-  );
+// --- checkDeploymentStatus: unavailable capabilities and D-Bus fallback ---
+{
+  const result = await checkDeploymentStatus(null, {
+    findProgramInPath: () => null,
+    readRpmOstreeDeploymentsFn: async () => { throw new Error("daemon unavailable"); },
+    runCommandOutputFn: async () => { throw new Error("unexpected command"); },
+  });
+  assert(result.status === "unknown" && result.source === null,
+    "missing providers must not show a restart prompt");
 }
 
-// --- checkDeploymentStatus: cancellation stops fallback ---
 {
   const calls = [];
   const result = await checkDeploymentStatus(null, {
-    findProgramInPath: () => "/usr/bin/tool",
+    findProgramInPath: () => "/usr/bin/bootc",
     async runCommandOutputFn(argv) {
       calls.push(argv[0]);
-      if (argv[0] === "bootc")
-        return JSON.stringify({ status: { booted: null, staged: null } });
-      return JSON.stringify({ deployments: [{ booted: true }] });
+      return JSON.stringify({ status: { booted: null, staged: null } });
+    },
+    async readRpmOstreeDeploymentsFn() {
+      calls.push("dbus");
+      return { deployments: [{ booted: true }] };
     },
   });
-
-  assert(calls.length === 2 && calls[0] === "bootc" && calls[1] === "rpm-ostree", "Unapplicable bootc output should fall back to rpm-ostree");
-  assert(result.status === "clean" && result.source === "rpm-ostree", "rpm-ostree should answer when bootc has no booted deployment");
+  assert(calls.join(",") === "bootc,dbus", "inapplicable bootc should fall back to D-Bus");
+  assert(result.status === "clean" && result.source === "rpm-ostree", "D-Bus fallback should supply the result");
 }
 
-// A per-command timeout cancels only its child cancellable; the parent request
-// remains live so an available fallback implementation can still be checked.
 {
   const calls = [];
   const parentCancellable = new FakeCancellable();
   const result = await checkDeploymentStatus(parentCancellable, {
-    findProgramInPath(command) {
-      return command === "bootc" || command === "rpm-ostree";
-    },
+    findProgramInPath: () => "/usr/bin/bootc",
     async runCommandOutputFn(argv, commandCancellable) {
       calls.push(argv[0]);
-      if (argv[0] === "bootc") {
-        commandCancellable.cancel();
-        throw new Error("cancelled");
-      }
-      return JSON.stringify({ deployments: [{ booted: true }] });
+      commandCancellable.cancel();
+      throw new Error("cancelled");
+    },
+    async readRpmOstreeDeploymentsFn() {
+      calls.push("dbus");
+      return { deployments: [{ booted: false }, { booted: true }] };
     },
   });
-
-  assert(!parentCancellable.is_cancelled(), "Probe timeout should not cancel the caller's request");
-  assert(calls.length === 2 && calls[0] === "bootc" && calls[1] === "rpm-ostree", "Timed-out bootc should fall back to rpm-ostree");
-  assert(result.status === "clean" && result.source === "rpm-ostree", "rpm-ostree fallback should supply the result");
+  assert(!parentCancellable.is_cancelled(), "command timeout must not cancel parent");
+  assert(calls.join(",") === "bootc,dbus", "timed-out bootc should fall back to D-Bus");
+  assert(result.status === "reboot-required" && result.source === "rpm-ostree", "D-Bus staged deployment should require reboot");
 }
 
 {
-  const calls = [];
   const cancellable = new FakeCancellable();
-
+  let fallbackStarted = false;
   const runPromise = checkDeploymentStatus(cancellable, {
-    findProgramInPath(command) {
-      return command === "bootc" || command === "rpm-ostree";
-    },
-    async runCommandOutputFn(argv, commandCancellable) {
-      calls.push(argv[0]);
-
-      if (argv[0] === "rpm-ostree")
-        throw new Error("rpm-ostree fallback should not run after cancellation");
-
+    findProgramInPath: () => "/usr/bin/bootc",
+    async runCommandOutputFn(_argv, commandCancellable) {
       return new Promise((_resolve, reject) => {
         commandCancellable.connect(() => reject(new Error("cancelled")));
       });
     },
+    async readRpmOstreeDeploymentsFn() {
+      fallbackStarted = true;
+      return null;
+    },
   });
-
   cancellable.cancel();
-
   let rejected = false;
-
   try {
     await runPromise;
   } catch (error) {
-    rejected = true;
-    assert(error.message === "cancelled", "Cancelled bootc probe should reject as cancelled");
+    rejected = error.message === "cancelled";
   }
+  assert(rejected && !fallbackStarted, "cancelled bootc probe must not start D-Bus fallback");
+}
 
-  assert(rejected, "Cancelled deployment check should reject");
-  assert(calls.length === 1 && calls[0] === "bootc", "Cancelled bootc probe should not start rpm-ostree fallback");
+{
+  const cancellable = new FakeCancellable();
+  let resolveDbus;
+  const runPromise = checkDeploymentStatus(cancellable, {
+    findProgramInPath: () => null,
+    readRpmOstreeDeploymentsFn: () => new Promise(resolve => { resolveDbus = resolve; }),
+  });
+  cancellable.cancel();
+  resolveDbus({ deployments: [{ booted: false }, { booted: true }] });
+  let rejected = false;
+  try {
+    await runPromise;
+  } catch (error) {
+    rejected = error.message === "cancelled";
+  }
+  assert(rejected, "cancelled D-Bus reply must not publish deployment status");
 }
 
 // --- runCommandOutput: timeout/cancellation cleanup ---
