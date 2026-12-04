@@ -47,23 +47,41 @@ just update
 
 ## Install a verified CI build
 
-The required CI workflow uploads the verified extension archive as the `uupd-indicator-gnome51-shell-extension` artifact. Download and extract that artifact from a successful CI run; it contains `uupd-indicator@projectbluefin.io.shell-extension.zip`. This route needs no Node.js, npm, or source checkout on the Bluefin host.
+The required CI workflow uploads an artifact named `uupd-indicator-gnome51-shell-extension`. The downloaded GitHub artifact is an **outer ZIP wrapper**; inside it is the actual GNOME extension archive, `uupd-indicator@projectbluefin.io.shell-extension.zip`, uploaded from `build-artifacts/`. GNOME's installer needs the inner `*.shell-extension.zip`, which has `metadata.json` at its root. Extract the outer wrapper, then pass the inner archive to `gnome-extensions`. Do not extract the inner extension archive. This route needs no Node.js, npm, or source checkout on the Bluefin host.
+
+When downloading from the browser, extract the downloaded artifact ZIP into a folder with your file manager's Extract action or with `unzip`:
+
+```bash
+unzip ./uupd-indicator-gnome51-shell-extension.zip -d ./uupd-ci
+```
+
+With GitHub CLI, `gh run download` extracts the outer wrapper for you. This command prompts for the ID of the successful workflow run you selected:
+
+```bash
+read -rp "Successful workflow run ID: " RUN_ID
+gh run download "$RUN_ID" \
+  --repo Vyachean/uupd-indicator \
+  --name uupd-indicator-gnome51-shell-extension \
+  --dir ./uupd-ci
+```
 
 First install:
 
 ```bash
-gnome-extensions install ./uupd-indicator@projectbluefin.io.shell-extension.zip
+gnome-extensions install ./uupd-ci/uupd-indicator@projectbluefin.io.shell-extension.zip
 gnome-extensions enable uupd-indicator@projectbluefin.io
 ```
 
 Update an existing install from a newer verified archive:
 
 ```bash
-gnome-extensions install --force ./uupd-indicator@projectbluefin.io.shell-extension.zip
+gnome-extensions install --force ./uupd-ci/uupd-indicator@projectbluefin.io.shell-extension.zip
 gnome-extensions enable uupd-indicator@projectbluefin.io
 ```
 
 If GNOME Shell does not load the installed files immediately, log out and back in. CI archive verification covers the package structure; the Bluefin GNOME Shell 51 host check remains pending until a real host acceptance run is recorded.
+
+If `gnome-extensions install` reports that `metadata.json` is missing, the outer GitHub artifact ZIP was passed to it. Extract that wrapper and install the inner `uupd-indicator@projectbluefin.io.shell-extension.zip` shown above.
 
 ## Development and verification
 
