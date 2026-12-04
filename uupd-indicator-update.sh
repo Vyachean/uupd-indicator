@@ -32,7 +32,7 @@ if [[ -n "$requested_tag" ]]; then
   [[ "$requested_tag" =~ ^v[1-9][0-9]*$ && -z "$local_zip" && "$action" =~ ^(install|update|check)$ ]] || die "Use --tag vN only with online install/update/check"
 fi
 if ((reinstall)); then [[ "$action" =~ ^(install|update)$ ]] || die "--reinstall is only for install/update"; fi
-for tool in jq flock gnome-extensions gnome-shell; do
+for tool in jq flock gnome-extensions gnome-shell sha256sum; do
   command -v "$tool" >/dev/null || die "Required command missing: $tool"
 done
 [[ $EUID != 0 ]] || die "Run as your desktop user, not root"
@@ -46,21 +46,47 @@ exec 9>"$root/lock"
 flock -n 9 || die "Another installer is running"
 # The old installation and backup are copied before any mutation. A pending
 # marker survives an interrupted process; recovery never consumes the snapshots.
+# A fingerprint records presence and file contents, without evaluating file names
+# or trusting a checksum file to choose paths. Refuse special files in snapshots.
+tree_fingerprint() {
+  local tree=$1 special digest_line
+  [[ ! -L "$tree" ]] || return 1
+  if [[ ! -e "$tree" ]]; then
+    printf 'absent\n'
+    return
+  fi
+  [[ -d "$tree" ]] || return 1
+  special=$(find "$tree" ! -type d ! -type f -print -quit) || return 1
+  [[ -z "$special" ]] || return 1
+  digest_line=$(cd -- "$tree" && find . -type f -print0 | sort -z | xargs -0 -r sha256sum -- | sha256sum) || return 1
+  printf 'present:%s\n' "${digest_line%% *}"
+}
 restore_tree() {
-  local source=$1 dest=$2 work=$3
+  local source=$1 dest=$2 work=$3 expected_fingerprint=$4
   [[ ! -L "$dest" && ! -L "$source" ]] || return 1
   rm -rf -- "$work" || return 1
   if [[ -d "$source" ]]; then
     cp -a -- "$source" "$work" || return 1
   fi
+  [[ "$(tree_fingerprint "$work")" == "$expected_fingerprint" ]] || return 1
   rm -rf -- "$dest" || return 1
   if [[ -d "$work" ]]; then mv -T -- "$work" "$dest" || return 1; fi
 }
 recover_transaction() {
-  local tx=$1 enabled_now original_enabled
+  local tx=$1 enabled_now original_enabled old_fingerprint prior_fingerprint
+  local -a plan
   [[ -d "$tx" && ! -L "$tx" && -f "$tx/pending" && ! -L "$tx/pending" ]] || return 1
-  original_enabled=$(cat -- "$tx/pending") || return 1
+  mapfile -t plan < "$tx/pending" || return 1
+  [[ ${#plan[@]} == 3 ]] || return 1
+  original_enabled=${plan[0]}
+  old_fingerprint=${plan[1]}
+  prior_fingerprint=${plan[2]}
   [[ "$original_enabled" == 0 || "$original_enabled" == 1 ]] || return 1
+  # Check both snapshots before disabling the extension or changing either tree.
+  [[ "$(tree_fingerprint "$tx/old")" == "$old_fingerprint" && "$(tree_fingerprint "$tx/prior")" == "$prior_fingerprint" ]] || {
+    echo "Recovery snapshots are missing or damaged; refusing to change files" >&2
+    return 1
+  }
   enabled_now=$(gnome-extensions list --enabled) || return 1
   if [[ "$original_enabled" == 1 ]] && grep -Fxq "$legacy" <<<"$enabled_now"; then
     printf 'Disable %s and log out/in before recovery\n' "$legacy" >&2
@@ -70,8 +96,8 @@ recover_transaction() {
     gnome-extensions disable "$uuid" || return 1
   fi
   mkdir -p -- "$(dirname "$target")" || return 1
-  restore_tree "$tx/old" "$target" "$tx/restore-target" || return 1
-  restore_tree "$tx/prior" "$backup" "$tx/restore-backup" || return 1
+  restore_tree "$tx/old" "$target" "$tx/restore-target" "$old_fingerprint" || return 1
+  restore_tree "$tx/prior" "$backup" "$tx/restore-backup" "$prior_fingerprint" || return 1
   if [[ "$original_enabled" == 1 ]]; then
     gnome-extensions enable "$uuid" || return 1
   fi
@@ -260,7 +286,10 @@ if [[ -e "$backup" ]]; then
   [[ -d "$backup" ]] || die "Invalid backup directory"
   cp -a -- "$backup" "$tmp/prior"
 fi
-printf '%s\n' "$was_enabled" > "$tmp/plan"
+old_fingerprint=$(tree_fingerprint "$target") || die "Cannot verify current files"
+prior_fingerprint=$(tree_fingerprint "$backup") || die "Cannot verify previous backup"
+[[ "$(tree_fingerprint "$tmp/old")" == "$old_fingerprint" && "$(tree_fingerprint "$tmp/prior")" == "$prior_fingerprint" ]] || die "Snapshot verification failed"
+printf '%s\n' "$was_enabled" "$old_fingerprint" "$prior_fingerprint" > "$tmp/plan"
 mv -T -- "$tmp/plan" "$tmp/pending"
 recover() {
   local result=$?
