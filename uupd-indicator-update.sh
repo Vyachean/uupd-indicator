@@ -9,7 +9,7 @@ export LC_ALL=C
 repo=Vyachean/uupd-indicator
 uuid=uupd-indicator@vyachean.github.io
 legacy=uupd-indicator@projectbluefin.io
-asset="$uuid.shell-extension.zip"
+asset="uupd-indicator.shell-extension.zip"
 schema=org.gnome.shell.extensions.uupd-indicator
 schema_file="schemas/$schema.gschema.xml"
 limit=16777216
@@ -164,7 +164,7 @@ if [[ "$action" != rollback ]]; then
     total=$((total + $(wc -c <"$staged/$name")))
     ((total <= limit)) || die "Uncompressed ZIP too large"
   done <"$tmp/names"
-  for name in metadata.json extension.js prefs.js stylesheet.css LICENSE NOTICE "$schema_file"; do
+  for name in metadata.json extension.js prefs.js stylesheet.css LICENSE NOTICE "$schema_file" lib/contracts.js lib/state.js lib/predicates.js lib/formatting.js lib/indicator.js lib/settings.js lib/systemdProvider.js lib/deploymentStatusProvider.js lib/deploymentStatusCoordinator.js; do
     [[ -f "$staged/$name" ]] || die "Missing archive member: $name"
   done
   meta_ok "$staged/metadata.json" || die "Invalid archive metadata"
