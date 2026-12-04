@@ -146,6 +146,47 @@ export function parseRpmOstreeJson(json: unknown): DeploymentStatus {
   return hasBootedDeployment ? "reboot-required" : "unknown";
 }
 
+// The rpm-ostree CLI serializes this same read-only Sysroot property.
+export function readRpmOstreeDeployments(cancellable: Cancellable | null): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    Gio.bus_get(Gio.BusType.SYSTEM, cancellable, (_source, busResult) => {
+      try {
+        const bus = Gio.bus_get_finish(busResult);
+        bus.call(
+          "org.projectatomic.rpmostree1",
+          "/org/projectatomic/rpmostree1/Sysroot",
+          "org.freedesktop.DBus.Properties",
+          "Get",
+          new GLib.Variant("(ss)", ["org.projectatomic.rpmostree1.Sysroot", "Deployments"]),
+          new GLib.VariantType("(v)"),
+          Gio.DBusCallFlags.NONE,
+          COMMAND_TIMEOUT_MS,
+          cancellable,
+          (_connection, result) => {
+            try {
+              const deployments = bus.call_finish(result).get_child_value(0).get_variant();
+              if (deployments.get_type_string() !== "aa{sv}") {
+                resolve(null);
+                return;
+              }
+              const entries = [];
+              for (let i = 0; i < deployments.n_children(); i++) {
+                const booted = deployments.get_child_value(i).lookup_value("booted", new GLib.VariantType("b"));
+                entries.push({ booted: booted?.get_boolean() });
+              }
+              resolve({ deployments: entries });
+            } catch (error: unknown) {
+              reject(error);
+            }
+          },
+        );
+      } catch (error: unknown) {
+        reject(error);
+      }
+    });
+  });
+}
+
 type RunCommandOutput = (argv: string[], cancellable: Cancellable) => Promise<string>;
 
 async function runProbeCommand(
@@ -175,10 +216,12 @@ export async function checkDeploymentStatus(
   {
     findProgramInPath = GLib.find_program_in_path,
     runCommandOutputFn = runCommandOutput,
+    readRpmOstreeDeploymentsFn = readRpmOstreeDeployments,
     now = Date.now,
   }: {
     findProgramInPath?: (command: string) => string | null;
     runCommandOutputFn?: RunCommandOutput;
+    readRpmOstreeDeploymentsFn?: (cancellable: Cancellable | null) => Promise<unknown>;
     now?: () => number;
   } = {},
 ): Promise<DeploymentCheckResult> {
@@ -207,23 +250,17 @@ export async function checkDeploymentStatus(
 
   if (isCancelled(cancellable))
     throw createCancellationError();
-  if (findProgramInPath("rpm-ostree")) {
-    try {
-      if (isCancelled(cancellable))
-        throw createCancellationError();
-      const stdout = await runProbeCommand(
-        ["rpm-ostree", "status", "--json"],
-        cancellable,
-        runCommandOutputFn,
-      );
-      const status = parseRpmOstreeJson(JSON.parse(stdout) as unknown);
-      if (status !== "unknown")
-        return { status, source: "rpm-ostree", checkedAt };
-    } catch (error: unknown) {
-      if (isCancelled(cancellable))
-        throw error;
-      console.warn(`[uupd-indicator] rpm-ostree status check failed: ${errorMessage(error)}`);
-    }
+  // A missing daemon or inaccessible bus is an unavailable capability.
+  try {
+    const deployments = await readRpmOstreeDeploymentsFn(cancellable);
+    if (isCancelled(cancellable))
+      throw createCancellationError();
+    const status = parseRpmOstreeJson(deployments);
+    if (status !== "unknown")
+      return { status, source: "rpm-ostree", checkedAt };
+  } catch (error: unknown) {
+    if (isCancelled(cancellable))
+      throw error;
   }
 
   return { status: "unknown", source: null, checkedAt };
