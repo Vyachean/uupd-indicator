@@ -156,6 +156,7 @@ const registrationIds = registeredObjects.map(([path, interfaceName, properties]
 
 let subscriber = null;
 let missingService = false;
+let failTimerFileRead = false;
 const managerPath = "/org/freedesktop/systemd1";
 const managerIface = "org.freedesktop.systemd1.Manager";
 registrationIds.push(connection.register_object(managerPath,
@@ -166,7 +167,10 @@ registrationIds.push(connection.register_object(managerPath,
       invocation.return_value(new GLib.Variant("()", []));
     } else if (method === "GetUnitFileState") {
       const unit = args.get_child_value(0).get_string()[0];
-      if (unit === "uupd.service" && missingService)
+      if (unit === "uupd.timer" && failTimerFileRead) {
+        failTimerFileRead = false;
+        invocation.return_dbus_error("org.freedesktop.DBus.Error.AccessDenied", "transient test error");
+      } else if (unit === "uupd.service" && missingService)
         invocation.return_dbus_error("org.freedesktop.DBus.Error.FileNotFound", "missing unit");
       else
         invocation.return_value(new GLib.Variant("(s)", [unit === "uupd.timer" ? timerUnitProperties.get("UnitFileState") : "static"]));
@@ -224,7 +228,9 @@ try {
     );
 
     assert(subscriber && subscriber !== connection.get_unique_name(), "Use a private subscribed connection");
+    failTimerFileRead = true;
     changeFileState("disabled");
+    await waitFor(() => provider.getState().timerUnitFileState === null, "failed file-state read clears stale value");
     await waitFor(() => {
       const state = provider.getState();
       return state.timerUnitFileState === "disabled" && state.timerEnabled === false;
