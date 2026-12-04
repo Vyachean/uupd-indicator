@@ -63,19 +63,7 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           set -eu
-          python3 scripts/prepare-release.py "$TAG" "$GITHUB_SHA" \
-            build-artifacts/uupd-indicator@vyachean.github.io.shell-extension.zip release-assets
-          git archive --format=tar.gz --prefix="uupd-indicator-$TAG/" \
-            --output="release-assets/uupd-indicator-$TAG-source.tar.gz" "$GITHUB_SHA"
-          cp CHANGELOG.md release-assets/CHANGELOG.md
-          awk '/^## Quick start$/{show=1; print; next} show && /^## /{exit} show{print}' README.md > release-assets/RELEASE-NOTES.md
-          test -s release-assets/RELEASE-NOTES.md
-          printf '\n' >> release-assets/RELEASE-NOTES.md
-          cat CHANGELOG.md >> release-assets/RELEASE-NOTES.md
-          cp LICENSE NOTICE release-assets/
-          cd release-assets
-          sha256sum ./* > ../SHA256SUMS
-          mv ../SHA256SUMS .
+          bash scripts/assemble-release.sh "$TAG" "$GITHUB_SHA" release-assets
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: independent-release-assets
