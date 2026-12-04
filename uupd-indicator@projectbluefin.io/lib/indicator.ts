@@ -238,7 +238,7 @@ export const UupdIndicator = GObject.registerClass(
 
     private _syncElapsedTimer(): void {
       const state = this._provider?.getState();
-      const running = !this._destroyed && this.menu.isOpen && state
+      const running = !this._destroyed && this.menu instanceof PopupMenu.PopupMenu && this.menu.isOpen && state
         && deriveIndicatorState(state).mode === "updating";
       if (!running && this._elapsedTimer) {
         GLib.source_remove(this._elapsedTimer);
