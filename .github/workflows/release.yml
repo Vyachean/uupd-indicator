@@ -68,6 +68,10 @@ jobs:
           git archive --format=tar.gz --prefix="uupd-indicator-$TAG/" \
             --output="release-assets/uupd-indicator-$TAG-source.tar.gz" "$GITHUB_SHA"
           cp CHANGELOG.md release-assets/CHANGELOG.md
+          awk '/^## Quick start$/{show=1; print; next} show && /^## /{exit} show{print}' README.md > release-assets/RELEASE-NOTES.md
+          test -s release-assets/RELEASE-NOTES.md
+          printf '\n' >> release-assets/RELEASE-NOTES.md
+          cat CHANGELOG.md >> release-assets/RELEASE-NOTES.md
           cp LICENSE NOTICE release-assets/
           cd release-assets
           sha256sum ./* > ../SHA256SUMS
@@ -113,5 +117,5 @@ jobs:
                       raise SystemExit("Release version must increase")
           PY
           # Upload every verified asset to a draft first, then make it public.
-          gh release create "$TAG" ./* --verify-tag --draft --title "$TAG" --notes-file CHANGELOG.md
+          gh release create "$TAG" ./* --verify-tag --draft --title "$TAG" --notes-file RELEASE-NOTES.md
           gh release edit "$TAG" --draft=false --latest
