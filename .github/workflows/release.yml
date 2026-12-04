@@ -7,6 +7,12 @@ on:
         description: Existing vN tag pointing at this main commit
         type: string
         required: true
+      mode:
+        description: Publish test release or promote its unchanged assets
+        type: choice
+        options: [prerelease, promote]
+        default: prerelease
+        required: true
       host_acceptance:
         description: Confirm real Bluefin acceptance for this exact revision (#15)
         type: boolean
@@ -27,7 +33,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main' && inputs.host_acceptance && inputs.publish
+    if: github.ref == 'refs/heads/main' && inputs.mode == 'prerelease' && inputs.publish
     runs-on: ubuntu-latest
     container:
       image: registry.fedoraproject.org/fedora:45
@@ -39,6 +45,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Trust only the checked-out workspace
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Verify release tag
         env:
           TAG: ${{ inputs.tag }}
@@ -104,10 +112,42 @@ jobs:
                   old = release["tag_name"]
                   if old == tag:
                       raise SystemExit("Release already exists; no overwrite")
-                  if not release["draft"] and not release["prerelease"] and re.fullmatch(r"v[1-9][0-9]*", old) and int(old[1:]) >= version:
+                  if not release["draft"] and re.fullmatch(r"v[1-9][0-9]*", old) and int(old[1:]) >= version:
                       raise SystemExit("Release version must increase")
           PY
           # Upload every verified asset to a draft first, then make it public.
-          gh release create "$TAG" ./* --verify-tag --draft --title "$TAG" --notes-file RELEASE-NOTES.md
+          gh release create "$TAG" ./* --verify-tag --draft --prerelease --title "$TAG (test release)" --notes-file RELEASE-NOTES.md
           test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
-          gh release edit "$TAG" --draft=false --latest
+          gh release edit "$TAG" --draft=false --prerelease --latest=false
+
+  promote:
+    if: github.ref == 'refs/heads/main' && inputs.mode == 'promote' && inputs.host_acceptance && inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Verify published candidate and promote without replacing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[1-9][0-9]*$ ]]
+          candidate_commit=$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)
+          test "$candidate_commit" = "$GITHUB_SHA"
+          gh api "repos/$GH_REPO/releases/tags/$TAG" > candidate.json
+          jq -e --arg tag "$TAG" '.tag_name == $tag and .draft == false and .prerelease == true' candidate.json
+          mkdir assets
+          gh release download "$TAG" --dir assets
+          cd assets
+          sha256sum -c SHA256SUMS
+          jq -e --arg commit "$candidate_commit" --arg tag "$TAG" --arg repo "$GH_REPO" '
+            .commit == $commit and .tag == $tag and .repository == $repo
+            and ("v" + (.version | tostring)) == $tag and .asset == "uupd-indicator.shell-extension.zip"
+          ' release.json
+          test "$(sha256sum uupd-indicator.shell-extension.zip | cut -d' ' -f1)" = "$(jq -r .sha256 release.json)"
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" --slurp |
+            jq -e --arg tag "$TAG" 'all(.[][]; .draft or .prerelease or (.tag_name | test("^v[1-9][0-9]*$") | not) or ((.tag_name[1:] | tonumber) < ($tag[1:] | tonumber)))'
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$candidate_commit"
+          gh release edit "$TAG" --prerelease=false --latest --title "$TAG"
