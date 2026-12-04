@@ -22,7 +22,7 @@ def prepare(tag, commit, archive, out):
         raise ValueError("Tag and metadata version disagree")
     out.mkdir(parents=True, exist_ok=True)
     (out / updater.ASSET).write_bytes(data)
-    shutil.copyfile(root / "uupd-indicator-update.py", out / "uupd-indicator-update.py")
+    shutil.copyfile(root / "uupd-indicator-update.sh", out / "uupd-indicator-update.sh")
     manifest = {k: meta[k] for k in ("uuid", "version", "version-name", "shell-version", "settings-schema")}
     manifest.update(repository=updater.REPO, tag=tag, commit=commit, asset=updater.ASSET,
                     sha256=updater.digest(data))
