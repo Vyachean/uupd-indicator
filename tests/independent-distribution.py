@@ -193,6 +193,14 @@ exec /usr/bin/mv "$@"
             self.assertTrue(marker.exists())
             if sig == "KILL":
                 self.run_helper("check", ok=False)
+                transactions = list((self.home / "data/uupd-indicator").glob("transaction.*/pending"))
+                self.assertEqual(len(transactions), 1)
+                snapshot_marker = transactions[0].parent / "old/marker"
+                snapshot_marker.write_text("damaged")
+                self.run_helper("recover", ok=False)
+                self.assertEqual(self.version(), v)
+                self.assertTrue(transactions[0].exists())
+                snapshot_marker.write_text("current")
                 self.run_helper("recover")
             self.assertEqual(self.version(), META["version"] + 1)
             self.assertEqual((self.target / "marker").read_text(), "current")
