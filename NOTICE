@@ -6,8 +6,11 @@ Based on Vanilla OS On-going Update Check:
 Copyright 2023 Vanilla OS Contributors <https://github.com/vanilla-os/>
 Upstream source (GPLv3 notice):
 https://github.com/Vanilla-OS/vso-gnome-ext/blob/c8f91eb16ace34bd0ba4033bb7b7493b33cca39b/vso@vanillaos.org/extension.js
-Original indicator announcement:
+Original uupd-indicator implementation by GitHub user tobehn (2025):
+https://github.com/tobehn/uupd-indicator
+Original announcement and provenance:
 https://github.com/ublue-os/bluefin/discussions/3782
+The original extension source declares GPLv3 and credits Universal Blue Contributors; retain both that notice and the Vanilla OS attribution above.
 Modified indicator, maintained fork and corresponding TypeScript source/build instructions:
 https://github.com/Vyachean/uupd-indicator
 
