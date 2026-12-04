@@ -3,7 +3,7 @@ import St from "gi://St";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as Scripting from "resource:///org/gnome/shell/ui/scripting.js";
 
-const UUID = "uupd-indicator@projectbluefin.io";
+const UUID = "uupd-indicator@vyachean.github.io";
 const VISIBILITY_AUTO = "auto";
 const VISIBILITY_ALWAYS = "always";
 
