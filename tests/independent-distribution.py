@@ -21,10 +21,12 @@ with zipfile.ZipFile(io.BytesIO(DATA)) as z:
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
-def modified(changes=None, extra=None):
+def modified(changes=None, extra=None, omit=None):
     out = io.BytesIO()
     with zipfile.ZipFile(io.BytesIO(DATA)) as old, zipfile.ZipFile(out, "w") as new:
         for info in old.infolist():
+            if info.filename == omit:
+                continue
             data = old.read(info)
             if info.filename == "metadata.json" and changes:
                 data = json.dumps({**META, **changes}).encode()
@@ -112,7 +114,8 @@ printf '200\\n'
 
     def test_bad_archive_and_legacy(self):
         for data in (modified({"uuid": "wrong"}), modified({"shell-version": ["50"]}),
-                     modified(extra=("../evil", "bad")), modified(extra=("evil.sh", "bad"))):
+                     modified(extra=("../evil", "bad")), modified(extra=("evil.sh", "bad")),
+                     modified(omit="lib/systemdProvider.js")):
             self.local(data, ok=False)
         self.local(checksum="0" * 64, ok=False)
         self.state.write_text(LEGACY + "\n")
@@ -131,6 +134,37 @@ printf '200\\n'
         (self.home / "fail-compile").touch()
         self.local(self.newer(), "update", ok=False)
         self.assertEqual(self.version(), META["version"])
+
+    def test_reinstall(self):
+        self.local()
+        marker = self.target / "marker"
+        marker.write_text("old files")
+        self.local()
+        self.assertTrue(marker.exists())
+        path = self.home / "local.zip"
+        path.write_bytes(DATA)
+        self.run_helper("install", "--reinstall", "--zip", str(path), "--sha256", digest(DATA))
+        self.assertFalse(marker.exists())
+        self.assertEqual(self.version(), META["version"])
+
+    def test_file_move_failure(self):
+        self.local()
+        self.state.write_text(UUID + "\n")
+        (self.target / "marker").write_text("previous version")
+        self.stub("mv", """case "$*" in
+*/transaction.*/new* )
+  if [ ! -e "$TEST_HOME/move-failed" ]; then
+    touch "$TEST_HOME/move-failed"
+    exit 1
+  fi;;
+esac
+exec /usr/bin/mv "$@"
+""")
+        self.local(self.newer(), "update", ok=False)
+        self.assertTrue((self.home / "move-failed").exists())
+        self.assertEqual(self.version(), META["version"])
+        self.assertEqual(self.state.read_text(), UUID + "\n")
+        self.assertEqual((self.target / "marker").read_text(), "previous version")
 
     def test_release_assets(self):
         out = self.home / "release"
