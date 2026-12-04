@@ -77,7 +77,13 @@ bash "$HOME/uupd-indicator-update.sh" rollback
 bash "$HOME/uupd-indicator-update.sh" uninstall
 ```
 
-These are explicit user commands, not background jobs. Update and rollback require logout/login to load the new JavaScript. A network, integrity, or compatibility failure must not replace the installed version. The helper retains one previous working copy; uninstall retains settings and rollback data.
+These are explicit user commands, not background jobs. Update and rollback require logout/login to load the new JavaScript. A network, integrity, or compatibility failure must not replace the installed version. The helper retains one previous working copy; uninstall retains settings and rollback data. If the installer reports an interrupted transaction, restore the previous files and enabled state before retrying:
+
+```bash
+bash "$HOME/uupd-indicator-update.sh" recover
+```
+
+Do not delete the saved transaction directory until recovery succeeds.
 
 For offline installation, download the extension ZIP and `release.json` or `SHA256SUMS` from the same release, then provide the published SHA-256 to the helper:
 
