@@ -116,6 +116,9 @@ export const UupdIndicator = GObject.registerClass(
     declare private _pulseDirection: number;
     declare private _pulseOpacity: number;
     declare private _iconAnimation: number | null;
+    declare private _elapsedTimer: number;
+    declare private _menuSignalId: number;
+    declare private _refreshDeployment: (() => void) | null;
     declare private _shellSettings: St.Settings;
     declare private _shellSettingsSignalIds: number[];
     declare private _dismissedFailedState: boolean;
@@ -145,6 +148,9 @@ export const UupdIndicator = GObject.registerClass(
       this._pulseDirection = -1;
       this._pulseOpacity = 255;
       this._iconAnimation = null;
+      this._elapsedTimer = 0;
+      this._menuSignalId = 0;
+      this._refreshDeployment = null;
       this._shellSettings = St.Settings.get();
       this._shellSettingsSignalIds = [];
       this._dismissedFailedState = false;
@@ -207,6 +213,13 @@ export const UupdIndicator = GObject.registerClass(
           "notify::reduced-motion",
           () => this._updateIndicatorState(),
         ));
+        this._menuSignalId = menu.connect("open-state-changed", (_menu, open: boolean) => {
+          if (open) {
+            this._refreshDeployment?.();
+            this._updateIndicatorState();
+          }
+          this._syncElapsedTimer();
+        });
         this._dismissItemActivateId = this._dismissItem.connect("activate", () => {
           this._dismissedFailedState = true;
           this._updateIndicatorState();
@@ -216,6 +229,25 @@ export const UupdIndicator = GObject.registerClass(
           this._shellSettings.disconnect(signalId);
         this._shellSettingsSignalIds = [];
         throw error;
+      }
+    }
+
+    setDeploymentRefresh(callback: () => void): void {
+      this._refreshDeployment = callback;
+    }
+
+    private _syncElapsedTimer(): void {
+      const state = this._provider?.getState();
+      const running = !this._destroyed && this.menu.isOpen && state
+        && deriveIndicatorState(state).mode === "updating";
+      if (!running && this._elapsedTimer) {
+        GLib.source_remove(this._elapsedTimer);
+        this._elapsedTimer = 0;
+      } else if (running && !this._elapsedTimer) {
+        this._elapsedTimer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
+          this._updateIndicatorState();
+          return GLib.SOURCE_CONTINUE;
+        });
       }
     }
 
@@ -294,8 +326,10 @@ export const UupdIndicator = GObject.registerClass(
         this._iconAnimation = null;
       }
 
-      if (!this._destroyed)
+      if (!this._destroyed) {
+        this._icon.remove_all_transitions();
         this._icon.opacity = 255;
+      }
     }
 
     _setRowVisible(row: ValueRow, label: string, value: string | number | null | undefined): void {
@@ -318,11 +352,14 @@ export const UupdIndicator = GObject.registerClass(
       const { status, automaticUpdates, nextCheck } = this._rows;
 
       this._titleItem.label.text = _("Uupd Activity Indicator");
-      this._setRowVisible(status, _("Status"), _("Idle"));
+      const statusLabel = derivedState.mode === "unavailable" ? _("Update service unavailable")
+        : derivedState.mode === "unknown" ? _("Status unknown")
+        : derivedState.mode === "disabled" ? _("Automatic updates disabled") : _("Idle");
+      this._setRowVisible(status, _("Status"), statusLabel);
       this._setRowVisible(
         automaticUpdates,
         _("Automatic updates"),
-        derivedState.timerEnabled ? _("Enabled") : _("Disabled")
+        state.timerUnitFileState ? (derivedState.timerEnabled ? _("Enabled") : _("Disabled")) : _("Unknown")
       );
       this._setRowVisible(
         nextCheck,
@@ -358,7 +395,7 @@ export const UupdIndicator = GObject.registerClass(
       this._setRowVisible(
         elapsed,
         _("Elapsed"),
-        formatElapsedDuration(state.serviceActiveEnterTimestamp)
+        formatElapsedDuration(state.serviceInactiveExitTimestampMonotonic)
       );
       this._setRowVisible(
         automaticUpdates,
@@ -439,6 +476,7 @@ export const UupdIndicator = GObject.registerClass(
 
       this._icon.icon_name = derivedState.iconName;
       this._updatePopup(state, derivedState);
+      this._syncElapsedTimer();
 
       if (!derivedState.visible) {
         this._stopIconAnimation();
@@ -459,6 +497,11 @@ export const UupdIndicator = GObject.registerClass(
         return;
 
       this._destroyed = true;
+      this._syncElapsedTimer();
+      if (this._menuSignalId)
+        this.menu.disconnect(this._menuSignalId);
+      this._menuSignalId = 0;
+      this._refreshDeployment = null;
       this._stopIconAnimation();
 
       if (this._providerChangedId && this._provider) {
