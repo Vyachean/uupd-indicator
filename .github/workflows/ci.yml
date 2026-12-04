@@ -31,6 +31,9 @@ jobs:
             gjs \
             gnome-shell \
             grep \
+            jq \
+            unzip \
+            util-linux \
             nodejs \
             npm \
             python3 \
