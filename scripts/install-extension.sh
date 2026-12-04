@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-UUID="uupd-indicator@projectbluefin.io"
+UUID="uupd-indicator@vyachean.github.io"
+LEGACY_UUID="uupd-indicator@projectbluefin.io"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 SOURCE_DIR="$REPO_ROOT/dist/$UUID"
@@ -55,7 +56,7 @@ build_extension() {
 import json, sys
 with open(sys.argv[1], encoding="utf-8") as f:
     metadata = json.load(f)
-if metadata.get("uuid") != "uupd-indicator@projectbluefin.io":
+if metadata.get("uuid") != "uupd-indicator@vyachean.github.io":
     raise SystemExit("staged metadata UUID does not match expected extension")
 PY
 }
@@ -93,6 +94,9 @@ replace_installed_copy() {
 case "$ACTION" in
   install|update)
     require_repo_root
+    if has_gnome_extensions && gnome-extensions list --enabled 2>/dev/null | grep -Fxq "$LEGACY_UUID"; then
+      fail "disable $LEGACY_UUID and log out/back in before installing the renamed fork (see README)"
+    fi
     build_extension
     trap cleanup EXIT
     prepare_installed_copy
