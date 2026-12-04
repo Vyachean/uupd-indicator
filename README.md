@@ -36,7 +36,7 @@ Copy this command to install the newest compatible stable release:
 bash "$HOME/uupd-indicator-update.sh" update
 ```
 
-Log out and back in after a successful update. Your existing enabled/disabled state and preferences are retained. The same saved script can check, roll back or uninstall the extension. Download a fresh copy using step 1 if you want to update the installer itself.
+Log out and back in after a successful update. Your existing enabled/disabled state and preferences are retained. The same saved script can check, roll back or uninstall the extension. If the installed files need repair, use `bash "$HOME/uupd-indicator-update.sh" update --reinstall`. Download a fresh copy using step 1 if you want to update the installer itself.
 
 If you are migrating from the old UUID, follow the [migration instructions](https://github.com/Vyachean/uupd-indicator#migration-from-the-original-uuid) first. These commands require a published stable release; if none exists, use the development/CI workflow below.
 
