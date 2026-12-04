@@ -10,7 +10,7 @@ import zipfile
 REPO = "Vyachean/uupd-indicator"
 UUID = "uupd-indicator@vyachean.github.io"
 LEGACY = "uupd-indicator@projectbluefin.io"
-ASSET = UUID + ".shell-extension.zip"
+ASSET = "uupd-indicator.shell-extension.zip"
 MANIFEST = "release.json"
 SCHEMA = "schemas/org.gnome.shell.extensions.uupd-indicator.gschema.xml"
 REQUIRED = {"metadata.json", "extension.js", "prefs.js", "stylesheet.css", "LICENSE", "NOTICE", SCHEMA}
