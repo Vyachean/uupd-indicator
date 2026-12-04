@@ -171,7 +171,8 @@ export function readRpmOstreeDeployments(cancellable: Cancellable | null): Promi
               }
               const entries = [];
               for (let i = 0; i < deployments.n_children(); i++) {
-                const booted = deployments.get_child_value(i).lookup_value("booted", new GLib.VariantType("b"));
+                // GLib returns null for a missing key or mismatched type; the generated binding omits null.
+                const booted = deployments.get_child_value(i).lookup_value("booted", new GLib.VariantType("b")) as GLib.Variant | null;
                 entries.push({ booted: booted?.get_boolean() });
               }
               resolve({ deployments: entries });
