@@ -54,6 +54,21 @@ assert(
 );
 
 assert(
+  parseBootcJson({ status: { booted: null, staged: null } }) === "unknown",
+  "bootc: null booted entry means this output cannot confirm a bootc deployment",
+);
+
+assert(
+  parseBootcJson({ status: { staged: null } }) === "unknown",
+  "bootc: missing booted entry means this output cannot confirm a bootc deployment",
+);
+
+assert(
+  parseBootcJson({ status: { booted: {}, staged: null } }) === "clean",
+  "bootc: valid booted entry and no staged entry means clean",
+);
+
+assert(
   parseBootcJson({}) === "unknown",
   "bootc: missing status means unknown"
 );
@@ -187,6 +202,22 @@ if (!GLib.find_program_in_path("bootc") && !GLib.find_program_in_path("rpm-ostre
 }
 
 // --- checkDeploymentStatus: cancellation stops fallback ---
+{
+  const calls = [];
+  const result = await checkDeploymentStatus(null, {
+    findProgramInPath: () => "/usr/bin/tool",
+    async runCommandOutputFn(argv) {
+      calls.push(argv[0]);
+      if (argv[0] === "bootc")
+        return JSON.stringify({ status: { booted: null, staged: null } });
+      return JSON.stringify({ deployments: [{ booted: true }] });
+    },
+  });
+
+  assert(calls.length === 2 && calls[0] === "bootc" && calls[1] === "rpm-ostree", "Unapplicable bootc output should fall back to rpm-ostree");
+  assert(result.status === "clean" && result.source === "rpm-ostree", "rpm-ostree should answer when bootc has no booted deployment");
+}
+
 // A per-command timeout cancels only its child cancellable; the parent request
 // remains live so an available fallback implementation can still be checked.
 {

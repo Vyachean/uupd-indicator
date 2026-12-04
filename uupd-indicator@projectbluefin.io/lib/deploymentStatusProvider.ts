@@ -93,7 +93,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function parseBootcJson(json: unknown): DeploymentStatus {
-  if (!isRecord(json) || !isRecord(json.status) || !("staged" in json.status))
+  if (!isRecord(json)
+      || !isRecord(json.status)
+      || !isRecord(json.status.booted)
+      || !("staged" in json.status))
     return "unknown";
 
   const staged = json.status.staged;
