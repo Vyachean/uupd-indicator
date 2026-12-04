@@ -13,11 +13,13 @@ export function formatTimestamp(usec: number | null): string | null {
 }
 
 export function formatElapsedDuration(usec: number | null): string | null {
-  if (!usec || usec <= 0)
+  if (!usec || usec <= 0 || !Number.isFinite(usec))
     return null;
 
-  const nowUsec = GLib.DateTime.new_now_local().to_unix() * 1_000_000;
-  const elapsedSeconds = Math.max(0, Math.floor((nowUsec - usec) / 1_000_000));
+  const nowUsec = GLib.get_monotonic_time();
+  if (usec > nowUsec)
+    return null;
+  const elapsedSeconds = Math.floor((nowUsec - usec) / 1_000_000);
   const hours = Math.floor(elapsedSeconds / 3600);
   const minutes = Math.floor((elapsedSeconds % 3600) / 60);
   const seconds = elapsedSeconds % 60;
