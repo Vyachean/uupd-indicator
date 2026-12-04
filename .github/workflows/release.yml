@@ -102,6 +102,9 @@ jobs:
           set -euo pipefail
           cd release-assets
           sha256sum -c SHA256SUMS
+          # Verify the remote tag still resolves to the exact packaged source.
+          test "$(jq -r .commit release.json)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
           # Fail closed on existing releases and non-monotonic version numbers.
           gh api --paginate "repos/$GH_REPO/releases?per_page=100" --slurp > ../existing-releases.json
           python3 - "$TAG" <<'PY'
@@ -118,4 +121,5 @@ jobs:
           PY
           # Upload every verified asset to a draft first, then make it public.
           gh release create "$TAG" ./* --verify-tag --draft --title "$TAG" --notes-file RELEASE-NOTES.md
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
           gh release edit "$TAG" --draft=false --latest
