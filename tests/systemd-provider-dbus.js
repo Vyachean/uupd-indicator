@@ -1,8 +1,8 @@
 import Gio from "gi://Gio";
 import GLib from "gi://GLib";
 
-import { SystemdUupdStateProvider } from "../dist/uupd-indicator@projectbluefin.io/lib/systemdProvider.js";
-import { deriveIndicatorState } from "../dist/uupd-indicator@projectbluefin.io/lib/state.js";
+import { SystemdUupdStateProvider } from "../dist/uupd-indicator@vyachean.github.io/lib/systemdProvider.js";
+import { deriveIndicatorState } from "../dist/uupd-indicator@vyachean.github.io/lib/state.js";
 
 // All requests go to a private dbus-run-session bus owned by this test. The
 // initial properties mirror a read-only Bluefin host snapshot; no host systemd
