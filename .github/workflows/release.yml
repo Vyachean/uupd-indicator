@@ -1,6 +1,9 @@
 name: Independent release
 
 on:
+  push:
+    branches: [main]
+    paths: ['.github/release-request.json']
   workflow_dispatch:
     inputs:
       tag:
@@ -37,7 +40,9 @@ concurrency:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main' && inputs.mode == 'prerelease' && inputs.publish
+    outputs:
+      tag: ${{ steps.release_target.outputs.tag }}
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (inputs.mode == 'prerelease' && inputs.publish))
     runs-on: ubuntu-latest
     container:
       image: registry.fedoraproject.org/fedora:45
@@ -51,14 +56,21 @@ jobs:
           persist-credentials: false
       - name: Trust only the checked-out workspace
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - name: Verify release tag
+      - name: Resolve explicitly requested release target
+        id: release_target
         env:
           TAG: ${{ inputs.tag }}
         run: |
           set -eu
-          printf '%s\n' "$TAG" | grep -Ex 'v[1-9][0-9]*'
-          test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$GITHUB_SHA"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            TAG=$(jq -er 'select(.mode == "prerelease" and .publish == true) | .tag' .github/release-request.json)
+          else
+            test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$GITHUB_SHA"
+          fi
+          printf '%s\n' "$TAG" | grep -Ex 'v[1-9][0-9]*'
+          test "$TAG" = "v$(jq -r .version uupd-indicator@projectbluefin.io/metadata.json)"
+          printf 'tag=%s\n' "$TAG" >> "$GITHUB_OUTPUT"
       - name: Required tests
         run: |
           npm ci
@@ -72,7 +84,7 @@ jobs:
           done
       - name: Assemble release assets
         env:
-          TAG: ${{ inputs.tag }}
+          TAG: ${{ steps.release_target.outputs.tag }}
         run: |
           set -eu
           bash scripts/assemble-release.sh "$TAG" "$GITHUB_SHA" release-assets
@@ -97,14 +109,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ inputs.tag }}
+          TAG: ${{ needs.build.outputs.tag }}
         run: |
           set -euo pipefail
           cd release-assets
           sha256sum -c SHA256SUMS
-          # Verify the remote tag still resolves to the exact packaged source.
-          test "$(jq -r .commit release.json)" = "$GITHUB_SHA"
-          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
+          # Check the package identity before any write operation.
+          [[ "$TAG" =~ ^v[1-9][0-9]*$ ]]
+          jq -e --arg tag "$TAG" --arg commit "$GITHUB_SHA" --arg repo "$GH_REPO" '.tag == $tag and .commit == $commit and .repository == $repo' release.json
           # Fail closed on existing releases and non-monotonic version numbers.
           gh api --paginate "repos/$GH_REPO/releases?per_page=100" --slurp > ../existing-releases.json
           python3 - "$TAG" <<'PY'
@@ -119,13 +131,20 @@ jobs:
                   if not release["draft"] and re.fullmatch(r"v[1-9][0-9]*", old) and int(old[1:]) >= version:
                       raise SystemExit("Release version must increase")
           PY
+          # Only an explicit request merged into main may create a new tag.
+          # Never move or replace an existing tag. Fail if main has advanced.
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+            gh api --method POST "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" >/dev/null
+          fi
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
           # Upload every verified asset to a draft first, then make it public.
           gh release create "$TAG" ./* --verify-tag --draft --prerelease --title "$TAG (test release)" --notes-file RELEASE-NOTES.md
           test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
           gh release edit "$TAG" --draft=false --prerelease --latest=false
 
   promote:
-    if: github.ref == 'refs/heads/main' && inputs.mode == 'promote' && inputs.host_acceptance && inputs.publish
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'promote' && inputs.host_acceptance && inputs.publish
     runs-on: ubuntu-latest
     permissions:
       contents: write
