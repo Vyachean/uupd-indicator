@@ -96,9 +96,17 @@ export function parseBootcJson(json: unknown): DeploymentStatus {
   if (!isRecord(json) || !isRecord(json.status) || !("staged" in json.status))
     return "unknown";
 
-  return json.status.staged !== null && json.status.staged !== undefined
-    ? "reboot-required"
-    : "clean";
+  const staged = json.status.staged;
+  if (staged === null || staged === undefined)
+    return "clean";
+  if (!isRecord(staged))
+    return "unknown";
+  if (staged.downloadOnly === true)
+    return "clean";
+  if (staged.downloadOnly !== undefined && typeof staged.downloadOnly !== "boolean")
+    return "unknown";
+
+  return "reboot-required";
 }
 
 export function parseRpmOstreeJson(json: unknown): DeploymentStatus {
@@ -118,6 +126,30 @@ export function parseRpmOstreeJson(json: unknown): DeploymentStatus {
   return hasBootedDeployment ? "reboot-required" : "unknown";
 }
 
+type RunCommandOutput = (argv: string[], cancellable: Cancellable) => Promise<string>;
+
+async function runProbeCommand(
+  argv: string[],
+  parentCancellable: Cancellable | null,
+  runCommandOutputFn: RunCommandOutput,
+): Promise<string> {
+  const commandCancellable = new Gio.Cancellable();
+  const parentSignalId = parentCancellable?.connect(() => commandCancellable.cancel()) ?? 0;
+
+  try {
+    if (isCancelled(parentCancellable))
+      throw createCancellationError();
+
+    const stdout = await runCommandOutputFn(argv, commandCancellable);
+    if (isCancelled(parentCancellable))
+      throw createCancellationError();
+    return stdout;
+  } finally {
+    if (parentSignalId)
+      parentCancellable?.disconnect(parentSignalId);
+  }
+}
+
 export async function checkDeploymentStatus(
   cancellable: Cancellable | null = null,
   {
@@ -126,7 +158,7 @@ export async function checkDeploymentStatus(
     now = Date.now,
   }: {
     findProgramInPath?: (command: string) => string | null;
-    runCommandOutputFn?: (argv: string[], cancellable: Cancellable | null) => Promise<string>;
+    runCommandOutputFn?: RunCommandOutput;
     now?: () => number;
   } = {},
 ): Promise<DeploymentCheckResult> {
@@ -138,7 +170,11 @@ export async function checkDeploymentStatus(
     try {
       if (isCancelled(cancellable))
         throw createCancellationError();
-      const stdout = await runCommandOutputFn(["bootc", "status", "--json"], cancellable);
+      const stdout = await runProbeCommand(
+        ["bootc", "status", "--json"],
+        cancellable,
+        runCommandOutputFn,
+      );
       const status = parseBootcJson(JSON.parse(stdout) as unknown);
       if (status !== "unknown")
         return { status, source: "bootc", checkedAt };
@@ -155,7 +191,11 @@ export async function checkDeploymentStatus(
     try {
       if (isCancelled(cancellable))
         throw createCancellationError();
-      const stdout = await runCommandOutputFn(["rpm-ostree", "status", "--json"], cancellable);
+      const stdout = await runProbeCommand(
+        ["rpm-ostree", "status", "--json"],
+        cancellable,
+        runCommandOutputFn,
+      );
       const status = parseRpmOstreeJson(JSON.parse(stdout) as unknown);
       if (status !== "unknown")
         return { status, source: "rpm-ostree", checkedAt };

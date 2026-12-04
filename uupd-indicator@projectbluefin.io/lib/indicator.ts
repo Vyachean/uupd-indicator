@@ -112,6 +112,7 @@ export const UupdIndicator = GObject.registerClass(
     declare private _settings: SettingsFacade | null;
     declare private _settingsChangedId: number;
     declare private _settingsShowRebootRequiredChangedId: number;
+    declare private _dismissItemActivateId: number;
     declare private _pulseDirection: number;
     declare private _pulseOpacity: number;
     declare private _iconAnimation: number | null;
@@ -140,14 +141,12 @@ export const UupdIndicator = GObject.registerClass(
       this._settings = null;
       this._settingsChangedId = 0;
       this._settingsShowRebootRequiredChangedId = 0;
+      this._dismissItemActivateId = 0;
       this._pulseDirection = -1;
       this._pulseOpacity = 255;
       this._iconAnimation = null;
       this._shellSettings = St.Settings.get();
-      this._shellSettingsSignalIds = [
-        this._shellSettings.connect("notify::enable-animations", () => this._updateIndicatorState()),
-        this._shellSettings.connect("notify::reduced-motion", () => this._updateIndicatorState()),
-      ];
+      this._shellSettingsSignalIds = [];
       this._dismissedFailedState = false;
       this._lastObservedServiceState = null;
 
@@ -193,13 +192,31 @@ export const UupdIndicator = GObject.registerClass(
       menu.addMenuItem(this._hintRow.item);
 
       this._dismissItem = new PopupMenu.PopupMenuItem(_("Dismiss"));
-      this._dismissItem.connect("activate", () => {
-        this._dismissedFailedState = true;
-        this._updateIndicatorState();
-      });
       menu.addMenuItem(this._dismissItem);
 
       this.hide();
+
+      // These handlers are held by the shared shell settings singleton, so register
+      // them only after construction has finished and always disconnect them below.
+      this._shellSettingsSignalIds.push(this._shellSettings.connect(
+        "notify::enable-animations",
+        () => this._updateIndicatorState(),
+      ));
+      try {
+        this._shellSettingsSignalIds.push(this._shellSettings.connect(
+          "notify::reduced-motion",
+          () => this._updateIndicatorState(),
+        ));
+        this._dismissItemActivateId = this._dismissItem.connect("activate", () => {
+          this._dismissedFailedState = true;
+          this._updateIndicatorState();
+        });
+      } catch (error) {
+        for (const signalId of this._shellSettingsSignalIds)
+          this._shellSettings.disconnect(signalId);
+        this._shellSettingsSignalIds = [];
+        throw error;
+      }
     }
 
     setSettings(settings: SettingsFacade): void {
@@ -438,6 +455,9 @@ export const UupdIndicator = GObject.registerClass(
     }
 
     override destroy(): void {
+      if (this._destroyed)
+        return;
+
       this._destroyed = true;
       this._stopIconAnimation();
 
@@ -459,6 +479,10 @@ export const UupdIndicator = GObject.registerClass(
       for (const signalId of this._shellSettingsSignalIds)
         this._shellSettings.disconnect(signalId);
       this._shellSettingsSignalIds = [];
+      if (this._dismissItemActivateId) {
+        this._dismissItem.disconnect(this._dismissItemActivateId);
+        this._dismissItemActivateId = 0;
+      }
 
       this._provider = null;
       this._settings = null;

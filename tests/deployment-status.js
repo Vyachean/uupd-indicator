@@ -25,6 +25,25 @@ assert(
 );
 
 assert(
+  parseBootcJson({
+    apiVersion: "org.containers.bootc/v1",
+    kind: "BootcHost",
+    status: { staged: { image: {}, downloadOnly: false }, booted: {}, rollback: null },
+  }) === "reboot-required",
+  "bootc: a committed staged BootEntry requires a reboot",
+);
+
+assert(
+  parseBootcJson({ status: { staged: { image: {}, downloadOnly: true } } }) === "clean",
+  "bootc: download-only staged image is not queued for the next boot",
+);
+
+assert(
+  parseBootcJson({ status: { staged: { image: {}, downloadOnly: "true" } } }) === "unknown",
+  "bootc: invalid downloadOnly field should be unknown",
+);
+
+assert(
   parseBootcJson({ status: { booted: {} } }) === "unknown",
   "bootc: missing staged key means unknown"
 );
@@ -59,6 +78,16 @@ assert(
 assert(
   parseRpmOstreeJson({ deployments: [{ booted: false }, { booted: true }] }) === "reboot-required",
   "rpm-ostree: first deployment booted=false + another booted deployment means reboot-required"
+);
+
+assert(
+  parseRpmOstreeJson({
+    deployments: [
+      { booted: false, staged: true, checksum: "next" },
+      { booted: true, staged: false, checksum: "current" },
+    ],
+  }) === "reboot-required",
+  "rpm-ostree: default deployment ahead of the booted deployment requires reboot",
 );
 
 assert(
@@ -158,6 +187,30 @@ if (!GLib.find_program_in_path("bootc") && !GLib.find_program_in_path("rpm-ostre
 }
 
 // --- checkDeploymentStatus: cancellation stops fallback ---
+// A per-command timeout cancels only its child cancellable; the parent request
+// remains live so an available fallback implementation can still be checked.
+{
+  const calls = [];
+  const parentCancellable = new FakeCancellable();
+  const result = await checkDeploymentStatus(parentCancellable, {
+    findProgramInPath(command) {
+      return command === "bootc" || command === "rpm-ostree";
+    },
+    async runCommandOutputFn(argv, commandCancellable) {
+      calls.push(argv[0]);
+      if (argv[0] === "bootc") {
+        commandCancellable.cancel();
+        throw new Error("cancelled");
+      }
+      return JSON.stringify({ deployments: [{ booted: true }] });
+    },
+  });
+
+  assert(!parentCancellable.is_cancelled(), "Probe timeout should not cancel the caller's request");
+  assert(calls.length === 2 && calls[0] === "bootc" && calls[1] === "rpm-ostree", "Timed-out bootc should fall back to rpm-ostree");
+  assert(result.status === "clean" && result.source === "rpm-ostree", "rpm-ostree fallback should supply the result");
+}
+
 {
   const calls = [];
   const cancellable = new FakeCancellable();

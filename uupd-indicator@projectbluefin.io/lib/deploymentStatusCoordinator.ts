@@ -1,6 +1,6 @@
 import Gio from "gi://Gio";
 
-import { isServiceUpdating } from "./predicates.js";
+import { isServiceActiveOrStarting } from "./predicates.js";
 import { getShowRebootRequired, SHOW_REBOOT_REQUIRED_KEY, type SettingsFacade } from "./settings.js";
 import {
   checkDeploymentStatus as defaultCheckDeploymentStatus,
@@ -30,7 +30,7 @@ export function createDeploymentStatusCoordinator(
   let destroyed = false;
   let checking = false;
   let pendingCheck = false;
-  let prevServiceUpdating = false;
+  let prevServiceBusy = false;
   let activeCancellable: Cancellable | null = null;
 
   function isCurrentCheck(cancellable: Cancellable): boolean {
@@ -54,7 +54,9 @@ export function createDeploymentStatusCoordinator(
 
     try {
       const result = await checkDeploymentStatus(cancellable);
-      if (isCurrentCheck(cancellable) && getShowRebootRequired(settings))
+      if (isCurrentCheck(cancellable)
+          && !cancellable.is_cancelled()
+          && getShowRebootRequired(settings))
         provider.updateDeploymentStatus(result);
     } catch (error: unknown) {
       if (!cancellable.is_cancelled())
@@ -72,16 +74,20 @@ export function createDeploymentStatusCoordinator(
 
   const stateSignalId = provider.connect("state-changed", () => {
     const state = provider.getState();
-    const nowUpdating = isServiceUpdating(state.serviceActiveState ?? state.serviceState ?? null);
-    if (prevServiceUpdating && !nowUpdating)
+    const serviceBusy = isServiceActiveOrStarting(state.serviceActiveState ?? state.serviceState ?? null);
+    if (prevServiceBusy && !serviceBusy)
       void check();
-    prevServiceUpdating = nowUpdating;
+    prevServiceBusy = serviceBusy;
   });
 
   const settingsSignalId = settings.connect(`changed::${SHOW_REBOOT_REQUIRED_KEY}`, () => {
     clearDeploymentStatus(provider);
-    if (getShowRebootRequired(settings))
+    if (getShowRebootRequired(settings)) {
       void check();
+    } else {
+      pendingCheck = false;
+      activeCancellable?.cancel();
+    }
   });
 
   void check();

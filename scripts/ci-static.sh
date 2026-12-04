@@ -29,6 +29,9 @@ for test in tests/settings-fallback.js tests/deployment-status.js tests/coordina
   gjs -m "$test"
 done
 
+echo "==> Exercise the systemd adapter against a private D-Bus service"
+dbus-run-session -- bash -c 'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; gjs -m tests/systemd-provider-dbus.js'
+
 echo "==> Test install and update transaction"
 bash scripts/test-install-extension.sh
 

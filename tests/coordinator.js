@@ -16,14 +16,16 @@ function flushMicrotasks() {
 
 function createProvider(initialActiveState = "inactive") {
   let serviceActiveState = initialActiveState;
+  let serviceSubState = null;
   const listeners = new Map();
   let nextId = 1;
   const deploymentUpdates = [];
 
   return {
-    getState() { return { serviceActiveState }; },
-    setServiceActiveState(next) {
+    getState() { return { serviceActiveState, serviceSubState }; },
+    setServiceActiveState(next, nextSubState = null) {
       serviceActiveState = next;
+      serviceSubState = nextSubState;
       for (const cb of listeners.values()) cb();
     },
     updateDeploymentStatus(s) { deploymentUpdates.push(s); },
@@ -35,6 +37,33 @@ function createProvider(initialActiveState = "inactive") {
     },
     disconnect(id) { listeners.delete(id); },
   };
+}
+
+// --- Test 0: systemd restart delay is not completion or update work ---
+{
+  let checkCount = 0;
+  const provider = createProvider();
+  const settings = createFallbackSettings();
+  const coordinator = createDeploymentStatusCoordinator(provider, settings, {
+    checkDeploymentStatus: () => {
+      checkCount++;
+      return Promise.resolve({ status: "clean", source: "bootc", checkedAt: checkCount });
+    },
+  });
+
+  await flushMicrotasks();
+  assert(checkCount === 1, "Coordinator should start with one deployment check");
+  provider.setServiceActiveState("active", "running");
+  provider.setServiceActiveState("activating", "auto-restart");
+  provider.setServiceActiveState("activating", "auto-restart-queued");
+  await flushMicrotasks();
+  assert(checkCount === 1, "Systemd retry delay should not look like service completion");
+
+  provider.setServiceActiveState("activating", "start");
+  provider.setServiceActiveState("inactive", "dead");
+  await flushMicrotasks();
+  assert(checkCount === 2, "Final service completion should trigger a deployment status refresh");
+  coordinator.destroy();
 }
 
 // --- Test 1: Initial check runs on creation ---
@@ -141,8 +170,12 @@ function createProvider(initialActiveState = "inactive") {
 // --- Test 4: Result discarded if setting disabled while check runs ---
 {
   const resolvers = [];
+  const cancellables = [];
 
-  const mockCheck = () => new Promise(resolve => resolvers.push(resolve));
+  const mockCheck = cancellable => {
+    cancellables.push(cancellable);
+    return new Promise(resolve => resolvers.push(resolve));
+  };
 
   const provider = createProvider();
   const settings = createFallbackSettings();
@@ -152,6 +185,7 @@ function createProvider(initialActiveState = "inactive") {
 
   // Disable the setting while initial check is still pending
   settings.setShowRebootRequired(false);
+  assert(cancellables[0].is_cancelled(), "Disabling reboot notices should cancel the active probe");
 
   // The settings signal clears deployment status (unknown), then skips check()
   // because setting is now false.
@@ -163,6 +197,43 @@ function createProvider(initialActiveState = "inactive") {
   const updates = provider.getDeploymentUpdates();
   const nonUnknown = updates.filter(u => u.status !== "unknown");
   assert(nonUnknown.length === 0, "Result should be discarded when setting is disabled during check");
+
+  coordinator.destroy();
+}
+
+// --- Test 9: Re-enabling while cancellation drains queues a fresh probe ---
+{
+  const resolvers = [];
+  const cancellables = [];
+  let checkCount = 0;
+  const mockCheck = cancellable => {
+    checkCount++;
+    cancellables.push(cancellable);
+    return new Promise(resolve => resolvers.push(resolve));
+  };
+
+  const provider = createProvider();
+  const settings = createFallbackSettings();
+  const coordinator = createDeploymentStatusCoordinator(provider, settings, {
+    checkDeploymentStatus: mockCheck,
+  });
+
+  settings.setShowRebootRequired(false);
+  assert(cancellables[0].is_cancelled(), "Disabling should cancel the first probe");
+  settings.setShowRebootRequired(true);
+
+  resolvers[0]({ status: "reboot-required", source: "bootc", checkedAt: 1 });
+  await flushMicrotasks();
+
+  assert(checkCount === 2, "Re-enabling during cancellation should queue one fresh probe");
+  assert(
+    provider.getDeploymentUpdates().every(update => update.status === "unknown"),
+    "Cancelled probe result must not be applied after re-enabling",
+  );
+
+  resolvers[1]({ status: "clean", source: "bootc", checkedAt: 2 });
+  await flushMicrotasks();
+  assert(provider.getDeploymentUpdates().at(-1).status === "clean", "Fresh probe result should be applied");
 
   coordinator.destroy();
 }

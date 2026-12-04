@@ -1,0 +1,280 @@
+import Gio from "gi://Gio";
+import GLib from "gi://GLib";
+
+import { SystemdUupdStateProvider } from "../dist/uupd-indicator@projectbluefin.io/lib/systemdProvider.js";
+import { deriveIndicatorState } from "../dist/uupd-indicator@projectbluefin.io/lib/state.js";
+
+// All requests go to a private dbus-run-session bus owned by this test. The
+// initial properties mirror a read-only Bluefin host snapshot; no host systemd
+// service or update process is contacted.
+
+const DBUS_NAME = "org.freedesktop.systemd1";
+const SERVICE_PATH = "/org/freedesktop/systemd1/unit/uupd_2eservice";
+const TIMER_PATH = "/org/freedesktop/systemd1/unit/uupd_2etimer";
+const UNIT_INTERFACE = "org.freedesktop.systemd1.Unit";
+const SERVICE_INTERFACE = "org.freedesktop.systemd1.Service";
+const TIMER_INTERFACE = "org.freedesktop.systemd1.Timer";
+
+const INTERFACE_XML = `
+<node>
+  <interface name="${UNIT_INTERFACE}">
+    <property name="LoadState" type="s" access="read"/>
+    <property name="UnitFileState" type="s" access="read"/>
+    <property name="ActiveState" type="s" access="read"/>
+    <property name="SubState" type="s" access="read"/>
+    <property name="ActiveEnterTimestamp" type="t" access="read"/>
+    <property name="InactiveEnterTimestamp" type="t" access="read"/>
+  </interface>
+  <interface name="${SERVICE_INTERFACE}">
+    <property name="Result" type="s" access="read"/>
+    <property name="ExecMainStatus" type="i" access="read"/>
+  </interface>
+  <interface name="${TIMER_INTERFACE}">
+    <property name="NextElapseUSecRealtime" type="t" access="read"/>
+    <property name="LastTriggerUSec" type="t" access="read"/>
+  </interface>
+</node>`;
+
+const PROPERTY_TYPES = {
+  LoadState: "s",
+  UnitFileState: "s",
+  ActiveState: "s",
+  SubState: "s",
+  ActiveEnterTimestamp: "t",
+  InactiveEnterTimestamp: "t",
+  Result: "s",
+  ExecMainStatus: "i",
+  NextElapseUSecRealtime: "t",
+  LastTriggerUSec: "t",
+};
+
+function assert(condition, message) {
+  if (!condition)
+    throw new Error(message);
+}
+
+function waitFor(predicate, description, timeoutMs = 5000) {
+  return new Promise((resolve, reject) => {
+    const startedAt = GLib.get_monotonic_time();
+    const timeoutUs = timeoutMs * 1000;
+    const sourceId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 10, () => {
+      if (predicate()) {
+        resolve();
+        return GLib.SOURCE_REMOVE;
+      }
+
+      if (GLib.get_monotonic_time() - startedAt >= timeoutUs) {
+        reject(new Error(`Timed out waiting for ${description}`));
+        return GLib.SOURCE_REMOVE;
+      }
+
+      return GLib.SOURCE_CONTINUE;
+    });
+    if (!sourceId)
+      reject(new Error(`Could not schedule wait for ${description}`));
+  });
+}
+
+function makePropertyGetter(properties) {
+  return (_connection, _sender, _path, _interfaceName, propertyName) => {
+    const value = properties.get(propertyName);
+    if (value === undefined)
+      throw new Error(`No mock systemd property named ${propertyName}`);
+    return new GLib.Variant(PROPERTY_TYPES[propertyName], value);
+  };
+}
+
+function setProperties(connection, path, interfaceName, properties, nextValues) {
+  const changed = {};
+  for (const [name, value] of Object.entries(nextValues)) {
+    properties.set(name, value);
+    changed[name] = new GLib.Variant(PROPERTY_TYPES[name], value);
+  }
+
+  connection.emit_signal(
+    null,
+    path,
+    "org.freedesktop.DBus.Properties",
+    "PropertiesChanged",
+    new GLib.Variant("(sa{sv}as)", [interfaceName, changed, []]),
+  );
+}
+
+const connection = Gio.bus_get_sync(Gio.BusType.SESSION, null);
+const nodeInfo = Gio.DBusNodeInfo.new_for_xml(INTERFACE_XML);
+const timerUnitProperties = new Map([
+  ["LoadState", "loaded"],
+  ["UnitFileState", "enabled"],
+  ["ActiveState", "active"],
+  ["SubState", "waiting"],
+  ["ActiveEnterTimestamp", 1_000_000n],
+  ["InactiveEnterTimestamp", 0n],
+]);
+const timerProperties = new Map([
+  ["NextElapseUSecRealtime", 2_000_000n],
+  ["LastTriggerUSec", 1_000_000n],
+]);
+const serviceUnitProperties = new Map([
+  ["LoadState", "loaded"],
+  ["UnitFileState", "static"],
+  ["ActiveState", "inactive"],
+  ["SubState", "dead"],
+  ["ActiveEnterTimestamp", 1_500_000n],
+  ["InactiveEnterTimestamp", 500_000n],
+]);
+const serviceProperties = new Map([
+  ["Result", "success"],
+  ["ExecMainStatus", 0],
+]);
+
+const registeredObjects = [
+  [TIMER_PATH, UNIT_INTERFACE, timerUnitProperties],
+  [TIMER_PATH, TIMER_INTERFACE, timerProperties],
+  [SERVICE_PATH, UNIT_INTERFACE, serviceUnitProperties],
+  [SERVICE_PATH, SERVICE_INTERFACE, serviceProperties],
+];
+const registrationIds = registeredObjects.map(([path, interfaceName, properties]) =>
+  connection.register_object(
+    path,
+    nodeInfo.lookup_interface(interfaceName),
+    null,
+    makePropertyGetter(properties),
+    null,
+  ),
+);
+
+try {
+  const nameReply = connection.call_sync(
+    "org.freedesktop.DBus",
+    "/org/freedesktop/DBus",
+    "org.freedesktop.DBus",
+    "RequestName",
+    new GLib.Variant("(su)", [DBUS_NAME, 0]),
+    new GLib.VariantType("(u)"),
+    Gio.DBusCallFlags.NONE,
+    -1,
+    null,
+  );
+  assert(nameReply.get_child_value(0).get_uint32() === 1, "Mock bus should own org.freedesktop.systemd1");
+
+  const provider = new SystemdUupdStateProvider();
+  let stateChangeCount = 0;
+  provider.connect("state-changed", () => {
+    stateChangeCount++;
+  });
+
+  try {
+    provider.start();
+    await waitFor(() => {
+      const state = provider.getState();
+      return state.timerEnabled
+        && state.timerUnitFileState === "enabled"
+        && state.timerActiveState === "active"
+        && state.timerSubState === "waiting"
+        && state.timerNextElapseUSecRealtime === 2_000_000
+        && state.timerLastTriggerUSec === 1_000_000
+        && state.serviceActiveState === "inactive"
+        && state.serviceSubState === "dead"
+        && state.serviceResult === "success"
+        && state.serviceExecMainStatus === 0
+        && state.serviceActiveEnterTimestamp === 1_500_000
+        && state.serviceInactiveEnterTimestamp === 500_000;
+    }, "the Bluefin baseline Unit, Timer, and Service properties to reach the extension state provider");
+
+    assert(
+      deriveIndicatorState(provider.getState()).mode === "hidden",
+      "Enabled waiting timer plus successful inactive oneshot service should remain idle/hidden",
+    );
+
+    setProperties(connection, TIMER_PATH, UNIT_INTERFACE, timerUnitProperties, {
+      UnitFileState: "disabled",
+    });
+    await waitFor(() => {
+      const state = provider.getState();
+      return state.timerUnitFileState === "disabled" && state.timerEnabled === false;
+    }, "an enabled timer changing to disabled to clear the cached enabled flag without restarting the provider");
+    assert(
+      deriveIndicatorState(provider.getState()).timerEnabled === false,
+      "Disabled UnitFileState should immediately clear the derived enabled flag",
+    );
+
+    setProperties(connection, TIMER_PATH, UNIT_INTERFACE, timerUnitProperties, {
+      UnitFileState: "enabled",
+    });
+    await waitFor(() => provider.getState().timerEnabled, "the timer to be re-enabled before the service starts");
+
+    setProperties(connection, SERVICE_PATH, UNIT_INTERFACE, serviceUnitProperties, {
+      ActiveState: "activating",
+      SubState: "auto-restart",
+    });
+    await waitFor(() => {
+      const state = provider.getState();
+      return state.serviceActiveState === "activating" && state.serviceSubState === "auto-restart";
+    }, "systemd auto-restart delay state to reach the D-Bus adapter");
+    assert(
+      deriveIndicatorState(provider.getState()).mode === "hidden",
+      "activating/auto-restart should not be presented as active update work",
+    );
+
+    setProperties(connection, SERVICE_PATH, UNIT_INTERFACE, serviceUnitProperties, {
+      ActiveState: "activating",
+      SubState: "start",
+      ActiveEnterTimestamp: 3_000_000n,
+    });
+    await waitFor(() => {
+      const state = provider.getState();
+      return state.serviceActiveState === "activating"
+        && state.serviceSubState === "start"
+        && state.serviceResult === "success"
+        && state.serviceActiveEnterTimestamp === 3_000_000
+        && deriveIndicatorState(state).mode === "updating";
+    }, "activating/start to pass through the D-Bus adapter as update-in-progress");
+
+    const beforeChangeCount = stateChangeCount;
+    setProperties(connection, SERVICE_PATH, UNIT_INTERFACE, serviceUnitProperties, {
+      ActiveState: "inactive",
+      SubState: "dead",
+      InactiveEnterTimestamp: 2_500_000n,
+    });
+
+    await waitFor(() => {
+      const state = provider.getState();
+      return state.serviceActiveState === "inactive"
+        && state.serviceSubState === "dead"
+        && state.serviceResult === "success"
+        && state.serviceExecMainStatus === 0
+        && state.serviceInactiveEnterTimestamp === 2_500_000;
+    }, "inactive/dead with Result=success to pass through without becoming a failure");
+
+    assert(
+      deriveIndicatorState(provider.getState()).mode === "hidden",
+      "Successful inactive oneshot service should return to idle/hidden after the D-Bus transition",
+    );
+
+    setProperties(connection, SERVICE_PATH, UNIT_INTERFACE, serviceUnitProperties, {
+      ActiveState: "failed",
+      SubState: "failed",
+      InactiveEnterTimestamp: 4_000_000n,
+    });
+    setProperties(connection, SERVICE_PATH, SERVICE_INTERFACE, serviceProperties, {
+      Result: "exit-code",
+      ExecMainStatus: 7,
+    });
+    await waitFor(() => {
+      const state = provider.getState();
+      return state.serviceActiveState === "failed"
+        && state.serviceSubState === "failed"
+        && state.serviceResult === "exit-code"
+        && state.serviceExecMainStatus === 7
+        && deriveIndicatorState(state).mode === "failed";
+    }, "systemd failure properties to reach the extension state provider and failure logic");
+
+    assert(stateChangeCount > beforeChangeCount, "Provider should emit state-changed after D-Bus properties change");
+    console.info("Systemd adapter D-Bus integration checks passed");
+  } finally {
+    provider.destroy();
+  }
+} finally {
+  for (const registrationId of registrationIds)
+    connection.unregister_object(registrationId);
+}

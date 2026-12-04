@@ -7,8 +7,10 @@ The supported runtime target is Bluefin with GNOME Shell 51. **Real host verific
 | Check | Commands | Establishes | Does not establish |
 | --- | --- | --- | --- |
 | Static checks | `npm ci`, `npm run build`, `npm run typecheck`, `npm run lint`, `just package` | Dependencies install; strict TypeScript compiles and checks; Oxlint runs type-aware TypeScript rules; extension packaging succeeds | GNOME Shell startup, host D-Bus/systemd behavior, or visible UI on Bluefin |
+| Systemd adapter simulation | `tests/systemd-provider-dbus.js` (run by `scripts/ci-static.sh`) | D-Bus property mapping and state changes against a fake private systemd service | The host's actual systemd manager or unit state |
 | Indicator smoke | `./scripts/run-smoke-test.sh` | Packaged extension startup and behavior in GNOME Shell 51 test tooling with controlled provider snapshots | A real desktop session, actual systemd units, or real update behavior |
 | Preferences smoke | Set `SMOKE_ARCHIVE` to the packaged ZIP and `SMOKE_TEST_SCRIPT=tests/prefs-smoke.js` when running `./scripts/run-smoke-test.sh` | Shell accepts the preferences request; a separate GTK/Adwaita window with the expected title appears and closes | Preference interaction/persistence, a real desktop session, or Bluefin GNOME 51 integration |
+| Lifecycle smoke | Set `SMOKE_ARCHIVE` to the packaged ZIP and `SMOKE_TEST_SCRIPT=tests/lifecycle-smoke.js` when running `./scripts/run-smoke-test.sh` | Five enable/disable cycles, teardown assertions, and bounded `WeakRef` collection after `System.gc()` | Long-running behavior on a user's desktop or proof against all resource retention |
 | Host acceptance | Steps below on Bluefin GNOME Shell 51 | Behavior in the target logged-in desktop and its real D-Bus/systemd environment | Update states that were not naturally observed during the run |
 
 Run the static workflow locally with:
@@ -25,13 +27,23 @@ just package
 
 `npm run lint` runs Oxlint with type-aware TypeScript rules enabled through `oxlint-tsgolint` (`typeAware` and `typeCheck` in `.oxlintrc.json`). `npm run typecheck` separately runs the TypeScript compiler.
 
-The hosted Fedora 45 smoke workflow runs both packaged-runtime checks after creating and verifying the ZIP. The commands below describe their intended coverage; check the current workflow run for results for the current revision. Both tests use temporary XDG runtime/data/config/cache directories, a private system D-Bus, and a private session bus. They do not use the host's systemd units or host settings.
+The required static workflow also runs the systemd adapter simulation against a fake `org.freedesktop.systemd1` service on a private D-Bus. It sends baseline inactive/successful properties, an `activating` transition, then an inactive/successful transition, and checks provider state updates. It does not query host units or start an update.
+
+The hosted Fedora 45 smoke workflow runs the indicator, preferences, and lifecycle checks after creating and verifying the ZIP. The commands below describe their intended coverage; check the current workflow run for results for the current revision. Each run uses temporary XDG runtime/data/config/cache directories, a private system D-Bus, and a private session bus. They do not use the host's systemd units or host settings.
 
 To run the preferences smoke locally after building the archive with `just package`:
 
 ```bash
 SMOKE_ARCHIVE="$PWD/build-artifacts/uupd-indicator@projectbluefin.io.shell-extension.zip" \
   SMOKE_TEST_SCRIPT=tests/prefs-smoke.js \
+  ./scripts/run-smoke-test.sh
+```
+
+The repeated lifecycle smoke uses the same archive:
+
+```bash
+SMOKE_ARCHIVE="$PWD/build-artifacts/uupd-indicator@projectbluefin.io.shell-extension.zip" \
+  SMOKE_TEST_SCRIPT=tests/lifecycle-smoke.js \
   ./scripts/run-smoke-test.sh
 ```
 
@@ -69,18 +81,27 @@ Run these steps in a real logged-in Bluefin GNOME Shell 51 session. They are obs
      | grep -E 'uupd-indicator|JS ERROR|TypeError|ReferenceError|SyntaxError'
    ```
 
-5. Record read-only unit/deployment observations where available:
+5. Confirm the Bluefin update units and deployment state using read-only system commands:
 
    ```bash
-   systemctl show uupd.timer -p LoadState -p UnitFileState -p ActiveState -p SubState -p FragmentPath
-   systemctl show uupd.service -p LoadState -p UnitFileState -p ActiveState -p SubState -p FragmentPath
+   systemctl show uupd.timer -p LoadState -p UnitFileState -p ActiveState -p SubState -p NextElapseUSecRealtime -p LastTriggerUSec -p FragmentPath
+   systemctl show uupd.service -p LoadState -p UnitFileState -p ActiveState -p SubState -p Result -p ExecMainStatus -p FragmentPath
+   systemctl cat uupd.timer uupd.service
    bootc status --json
    rpm-ostree status --json
    ```
 
-   `bootc` and `rpm-ostree` are alternatives; record which command exists and its result. These commands inspect state; do not start, stop, enable, disable, or toggle the `uupd` units as part of acceptance.
+   `systemctl show` and `systemctl cat` only inspect units. A timer with `UnitFileState=enabled` (or `enabled-runtime`), `ActiveState=active`, and `SubState=waiting` is scheduled; `NextElapseUSecRealtime` and `LastTriggerUSec` provide timing context. `uupd.service` is normally `inactive` between runs. `active` or `activating` while the timer is enabled means the background `uupd` job is running; `Result=failed` or `ActiveState=failed` signals a failure. A completed service run may be a check/no-op and does not by itself mean a new image was staged.
 
-6. Record date, Bluefin release, GNOME Shell version, extension version/commit, install source/path, static and smoke results, visible behavior, log errors, and the unit/deployment observations. If update-running, failed, or restart-required states were not naturally encountered, record them as not observed rather than manufacturing them.
+   In `Auto` mode, the idle state is hidden; in `Always` mode, idle is shown with a neutral icon. With the timer enabled, an active/activating service is shown as updating, a failed service as a warning, and a separately confirmed staged deployment as restart-required when that preference is enabled.
+
+   `rpm-ostree-countme.timer` / `.service`, when present, is Count Me telemetry, not the Bluefin update job; do not interpret it as update progress. The extension uses the `uupd.service` / `uupd.timer` state for background activity and probes deployment state separately with `bootc status --json`, falling back to `rpm-ostree status --json`. A staged deployment can show restart-required; a successful `uupd.service` result alone cannot. `bootc` and `rpm-ostree` are alternative status sources; record which one is available. See the upstream [rpm-ostree Count Me documentation](https://coreos.github.io/rpm-ostree/countme/).
+
+   Timer wiring depends on the Bluefin image stream and release. In the pinned [common timer overlay](https://github.com/projectbluefin/common/blob/53ad3e9974593d32829000f798d4e55a318a6ede/system_files/shared/usr/lib/systemd/system/uupd.timer), the main timer runs four times daily with persistent/randomized delay; suspend/resume and AC-trigger paths converge on `uupd.service` ([AC unit](https://github.com/projectbluefin/common/blob/53ad3e9974593d32829000f798d4e55a318a6ede/system_files/shared/usr/lib/systemd/system/uupd-on-ac.service)). The pinned [Dakota definition](https://github.com/projectbluefin/dakota/blob/f507a0ecd175edb87e0b6c28da6bd894e0ad2c2d/elements/bluefin/uupd.bst) uses a daily 04:00 main timer and includes a separate `uupd-manual.service`; this extension watches `uupd.service`, not that manual unit. Use the loaded unit files from the host to identify its actual wiring; `VERSION_ID` alone does not prove which image stream is installed.
+
+   These commands inspect state only. Do not start, stop, enable, disable, or toggle the `uupd` units, run `ujust toggle-updates`, or launch an update during acceptance.
+
+6. Record nonpersonal environment metadata (for example, `Bluefin 45` / `GNOME Shell 51.1` when confirmed), extension version/commit, install source, static/smoke results, observed behavior, and read-only unit/deployment states. If update-running, failed, or restart-required states were not encountered naturally, record them as not observed. Do not include usernames or raw console transcripts.
 
 For a read-only diagnostic report, `./scripts/collect-host-diagnostics.sh` writes a timestamped Markdown file in the repository root. By default it does not change the installation path or start `uupd.service`; it does disable and re-enable the GNOME extension as a load check. Review the generated report for sensitive host details before sharing it. `INSTALL_SYMLINK=1` changes the installed extension path and is not needed for ordinary acceptance.
 

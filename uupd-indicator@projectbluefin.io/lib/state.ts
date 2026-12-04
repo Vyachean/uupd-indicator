@@ -1,4 +1,4 @@
-import { isServiceUpdating, isServiceFailed } from "./predicates.js";
+import { isServiceActiveOrStarting, isServiceUpdating, isServiceFailed } from "./predicates.js";
 import {
   VISIBILITY_MODE_ALWAYS,
   VISIBILITY_MODE_AUTO,
@@ -77,13 +77,17 @@ export function createInitialState(): ExtensionState {
   };
 }
 
-export function isTimerEnabled(state: ExtensionState): boolean {
-  return state.timerUnitFileState === "enabled"
-    || state.timerUnitFileState === "enabled-runtime"
-    || state.timerEnabled;
+export function isTimerEnabled(
+  state: Pick<ExtensionState, "timerEnabled"> & Partial<Pick<ExtensionState, "timerUnitFileState">>,
+): boolean {
+  const unitFileState = state.timerUnitFileState;
+  if (unitFileState !== null && unitFileState !== undefined)
+    return unitFileState === "enabled" || unitFileState === "enabled-runtime";
+
+  return state.timerEnabled;
 }
 
-export { isServiceUpdating, isServiceFailed };
+export { isServiceActiveOrStarting, isServiceUpdating, isServiceFailed };
 
 function getServiceStateIconName(mode: IndicatorMode): string {
   switch (mode) {
@@ -109,7 +113,7 @@ export function deriveIndicatorState(
   const serviceActiveState = state.serviceActiveState ?? state.serviceState;
   const deploymentStatus = state.deploymentStatus;
   const serviceFailed = isServiceFailed(serviceActiveState);
-  const serviceUpdating = isServiceUpdating(serviceActiveState);
+  const serviceUpdating = isServiceUpdating(serviceActiveState, state.serviceSubState);
   const rebootRequired = deploymentStatus === "reboot-required";
   const failureDismissed = Boolean(options.failureDismissed);
   const showRebootRequired = options.showRebootRequired !== false;
