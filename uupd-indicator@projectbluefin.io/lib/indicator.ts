@@ -353,12 +353,16 @@ export const UupdIndicator = GObject.registerClass(
       this._titleItem.label.text = _("Uupd Activity Indicator");
       const statusLabel = derivedState.mode === "unavailable" ? _("Update service unavailable")
         : derivedState.mode === "unknown" ? _("Status unknown")
-        : derivedState.mode === "disabled" ? _("Automatic updates disabled") : _("Idle");
+        : derivedState.serviceFailed ? _("Previous update failed (dismissed)")
+        : derivedState.mode === "disabled" ? _("Automatic updates disabled")
+        : state.timerActiveState === "inactive" ? _("Update timer stopped") : _("Idle");
       this._setRowVisible(status, _("Status"), statusLabel);
       this._setRowVisible(
         automaticUpdates,
         _("Automatic updates"),
-        state.timerUnitFileState ? (derivedState.timerEnabled ? _("Enabled") : _("Disabled")) : _("Unknown")
+        state.timerUnitFileState ? (derivedState.timerEnabled
+          ? (state.timerActiveState === "inactive" || state.timerActiveState === "failed" ? _("Enabled, not running") : _("Enabled"))
+          : (state.timerActiveState === "active" ? _("Disabled, currently running") : _("Disabled"))) : _("Unknown")
       );
       this._setRowVisible(
         nextCheck,
