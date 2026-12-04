@@ -1,6 +1,6 @@
 import Gio from "gi://Gio";
 import GLib from "gi://GLib";
-import { checkDeploymentStatus } from "../dist/uupd-indicator@projectbluefin.io/lib/deploymentStatusProvider.js";
+import { checkDeploymentStatus } from "../dist/uupd-indicator@vyachean.github.io/lib/deploymentStatusProvider.js";
 
 const name = "org.projectatomic.rpmostree1";
 const iface = name + ".Sysroot";
