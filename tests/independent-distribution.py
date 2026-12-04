@@ -12,8 +12,9 @@ import zipfile
 ROOT = Path(__file__).resolve().parent.parent
 UUID = "uupd-indicator@vyachean.github.io"
 LEGACY = "uupd-indicator@projectbluefin.io"
-ASSET = UUID + ".shell-extension.zip"
-DATA = (ROOT / "build-artifacts" / ASSET).read_bytes()
+ASSET = "uupd-indicator.shell-extension.zip"
+BUILD_ARCHIVE = ROOT / "build-artifacts" / (UUID + ".shell-extension.zip")
+DATA = BUILD_ARCHIVE.read_bytes()
 with zipfile.ZipFile(io.BytesIO(DATA)) as z:
     META = json.loads(z.read("metadata.json"))
 
@@ -134,12 +135,13 @@ printf '200\\n'
     def test_release_assets(self):
         out = self.home / "release"
         cmd = ["python3", str(ROOT / "scripts/prepare-release.py")]
-        archive = str(ROOT / "build-artifacts" / ASSET)
+        archive = str(BUILD_ARCHIVE)
         tag = f"v{META['version']}"
         subprocess.run(cmd + [tag, "a" * 40, archive, str(out)], check=True)
         self.assertEqual((out / "uupd-indicator-update.sh").read_bytes(),
                          (ROOT / "uupd-indicator-update.sh").read_bytes())
         self.assertEqual(json.loads((out / "release.json").read_text())["sha256"], digest(DATA))
+        self.assertEqual((out / ASSET).read_bytes(), DATA)
         self.assertFalse((out / "uupd-indicator-update.py").exists())
         p = subprocess.run(cmd + ["v999999", "a" * 40, archive, str(out)], capture_output=True)
         self.assertNotEqual(p.returncode, 0)
