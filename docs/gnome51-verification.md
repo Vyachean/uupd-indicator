@@ -8,7 +8,7 @@ The supported runtime target is Bluefin with GNOME Shell 51. **Real host verific
 | --- | --- | --- | --- |
 | Static checks | `npm ci`, `npm run build`, `npm run typecheck`, `npm run lint`, `just package` | Dependencies install; strict TypeScript compiles and checks; Oxlint runs type-aware TypeScript rules; extension packaging succeeds | GNOME Shell startup, host D-Bus/systemd behavior, or visible UI on Bluefin |
 | Indicator smoke | `./scripts/run-smoke-test.sh` | Packaged extension startup and behavior in GNOME Shell 51 test tooling with controlled provider snapshots | A real desktop session, actual systemd units, or real update behavior |
-| Preferences smoke | `SMOKE_ARCHIVE=... SMOKE_TEST_SCRIPT=tests/prefs-smoke.js ./scripts/run-smoke-test.sh` | Shell accepts the preferences request; a separate GTK/Adwaita window with the expected title appears and closes | Preference interaction/persistence, a real desktop session, or Bluefin GNOME 51 integration |
+| Preferences smoke | Set `SMOKE_ARCHIVE` to the packaged ZIP and `SMOKE_TEST_SCRIPT=tests/prefs-smoke.js` when running `./scripts/run-smoke-test.sh` | Shell accepts the preferences request; a separate GTK/Adwaita window with the expected title appears and closes | Preference interaction/persistence, a real desktop session, or Bluefin GNOME 51 integration |
 | Host acceptance | Steps below on Bluefin GNOME Shell 51 | Behavior in the target logged-in desktop and its real D-Bus/systemd environment | Update states that were not naturally observed during the run |
 
 Run the static workflow locally with:
@@ -25,7 +25,15 @@ just package
 
 `npm run lint` runs Oxlint with type-aware TypeScript rules enabled through `oxlint-tsgolint` (`typeAware` and `typeCheck` in `.oxlintrc.json`). `npm run typecheck` separately runs the TypeScript compiler.
 
-The hosted Fedora 45 smoke workflow runs both packaged-runtime checks after creating and verifying the ZIP. These commands describe their intended coverage; check the current workflow run for results for the current revision. Both tests use temporary XDG runtime/data/config/cache directories, a private system D-Bus, and a private session bus. They do not use the host's systemd units or host settings.
+The hosted Fedora 45 smoke workflow runs both packaged-runtime checks after creating and verifying the ZIP. The commands below describe their intended coverage; check the current workflow run for results for the current revision. Both tests use temporary XDG runtime/data/config/cache directories, a private system D-Bus, and a private session bus. They do not use the host's systemd units or host settings.
+
+To run the preferences smoke locally after building the archive with `just package`:
+
+```bash
+SMOKE_ARCHIVE="$PWD/build-artifacts/uupd-indicator@projectbluefin.io.shell-extension.zip" \
+  SMOKE_TEST_SCRIPT=tests/prefs-smoke.js \
+  ./scripts/run-smoke-test.sh
+```
 
 Required CI and optional smoke jobs are described by the workflows under `.github/workflows/`. Hosted container smoke is best-effort diagnostic coverage: containers do not provide the full systemd, logind, and desktop session environment of a host.
 
