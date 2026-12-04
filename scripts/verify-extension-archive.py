@@ -5,7 +5,7 @@ import re
 import sys
 import zipfile
 
-EXPECTED_UUID = "uupd-indicator@projectbluefin.io"
+EXPECTED_UUID = "uupd-indicator@vyachean.github.io"
 REQUIRED_FILES = {
     "metadata.json",
     "extension.js",
