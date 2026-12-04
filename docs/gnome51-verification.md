@@ -23,7 +23,7 @@ npm run lint
 just package
 ```
 
-`just package` writes and verifies `build-artifacts/uupd-indicator@projectbluefin.io.shell-extension.zip`. Required static CI runs from `.github/workflows/ci.yml`; its installable archive is uploaded as `uupd-indicator-gnome51-shell-extension`. The optional hosted smoke workflow uses a Fedora container and is explicitly diagnostic, not Bluefin host acceptance. The static workflow also retains the GJS unit tests under `tests/` for settings fallback, deployment status, and coordinator behavior.
+`just package` writes and verifies `build-artifacts/uupd-indicator@projectbluefin.io.shell-extension.zip`. Required static CI runs from `.github/workflows/ci.yml`; its installable archive is uploaded as `uupd-indicator-gnome51-shell-extension`. The hosted smoke workflow uses a Fedora container and is explicitly diagnostic, not Bluefin host acceptance. Static CI retains GJS unit tests for settings fallback, deployment-status parsing, coordinator/state behavior, plus a separate mocked D-Bus adapter simulation described below.
 
 `npm run lint` runs Oxlint with type-aware TypeScript rules enabled through `oxlint-tsgolint` (`typeAware` and `typeCheck` in `.oxlintrc.json`). `npm run typecheck` separately runs the TypeScript compiler.
 
@@ -81,7 +81,7 @@ Run these steps in a real logged-in Bluefin GNOME Shell 51 session. They are obs
      | grep -E 'uupd-indicator|JS ERROR|TypeError|ReferenceError|SyntaxError'
    ```
 
-5. Confirm the Bluefin update units and deployment state using read-only system commands:
+5. Confirm the Bluefin update units and deployment state using read-only commands against the system service manager (the extension watches these units over the system D-Bus, not the user manager):
 
    ```bash
    systemctl show uupd.timer -p LoadState -p UnitFileState -p ActiveState -p SubState -p NextElapseUSecRealtime -p LastTriggerUSec -p FragmentPath
@@ -91,9 +91,9 @@ Run these steps in a real logged-in Bluefin GNOME Shell 51 session. They are obs
    rpm-ostree status --json
    ```
 
-   `systemctl show` and `systemctl cat` only inspect units. A timer with `UnitFileState=enabled` (or `enabled-runtime`), `ActiveState=active`, and `SubState=waiting` is scheduled; `NextElapseUSecRealtime` and `LastTriggerUSec` provide timing context. `uupd.service` is normally `inactive` between runs. `active` or `activating` while the timer is enabled means the background `uupd` job is running; `Result=failed` or `ActiveState=failed` signals a failure. A completed service run may be a check/no-op and does not by itself mean a new image was staged.
+   `systemctl show` and `systemctl cat` only inspect units. A timer with `UnitFileState=enabled` (or `enabled-runtime`), `ActiveState=active`, and `SubState=waiting` is scheduled; `NextElapseUSecRealtime` and `LastTriggerUSec` provide timing context. `uupd.service` is normally `inactive` between runs. `active` or `activating` while the timer is enabled means the background `uupd` job is running; `Result=failed` or `ActiveState=failed` signals a failure. `uupd` runs multiple checks/modules, so service activity does not identify one module and can end without a new deployment. A completed service run may be a check/no-op and does not by itself mean a new image was staged.
 
-   In `Auto` mode, the idle state is hidden; in `Always` mode, idle is shown with a neutral icon. With the timer enabled, an active/activating service is shown as updating, a failed service as a warning, and a separately confirmed staged deployment as restart-required when that preference is enabled.
+   In `Auto` mode, the idle state is hidden; in `Always` mode, idle is shown with a neutral icon. With the timer enabled, an active/activating service is shown as updating. A failed service is shown as a warning, and a separately confirmed staged deployment is shown as restart-required when that preference is enabled.
 
    `rpm-ostree-countme.timer` / `.service`, when present, is Count Me telemetry, not the Bluefin update job; do not interpret it as update progress. The extension uses the `uupd.service` / `uupd.timer` state for background activity and probes deployment state separately with `bootc status --json`, falling back to `rpm-ostree status --json`. A staged deployment can show restart-required; a successful `uupd.service` result alone cannot. `bootc` and `rpm-ostree` are alternative status sources; record which one is available. See the upstream [rpm-ostree Count Me documentation](https://coreos.github.io/rpm-ostree/countme/).
 
@@ -115,7 +115,9 @@ The indicator prioritizes updating, failed (unless dismissed), enabled restart-r
 
 The indicator smoke loads the packaged extension, confirms it registers in the status area, and supplies controlled `active`, `activating`, `inactive`, failed, restart-required, and missing-service snapshots. It checks `Auto`/`Always` visibility and state priority, icon/pulse and popup rows, failure dismissal, restart-required visibility, and cleanup across disable/re-enable. It also toggles Shell's `enable-animations` setting in the private test configuration, checks that the pulse starts/stops/resumes as expected while respecting `reduced_motion`, then restores the setting. It does not change the reduced-motion setting.
 
-The separate preferences smoke asks GNOME Shell's extension manager to open the GTK/Adwaita preferences process, asserts that the request succeeds, waits up to five seconds for a window with the extension's metadata title, then requests close and confirms the window disappears. It checks launch and close, not preference-control interaction or persisted settings behavior. The hosted workflow includes both test commands; consult the current run for their result on this revision.
+The separate preferences smoke asks GNOME Shell's extension manager to open the GTK/Adwaita preferences process, asserts that the request succeeds, waits up to five seconds for a window with the extension's metadata title, then requests close and confirms the window disappears. It checks launch and close, not preference-control interaction or persisted settings behavior.
+
+The lifecycle smoke performs five enable/disable cycles with an active pulse and panel menu open/close on each cycle. It opens and closes preferences during cycles 1 and 5, then checks indicator/provider teardown, disconnected signals and timeouts, cancelled async proxy initialization, cleared extension references, and bounded collection of `WeakRef` targets after `System.gc()`. This is a finite regression test for the checked lifecycle paths, not proof that a long-running user session cannot retain resources. The hosted workflow includes all three packaged-runtime checks; consult the current run for their result on this revision.
 
 For Shell 51 porting and review, consult the [GNOME Shell 51 extension upgrade guide](https://gjs.guide/extensions/upgrading/gnome-shell-51.html), [EGO review guidelines](https://gjs.guide/extensions/review-guidelines/review-guidelines.html), and [GNOME extension best practices](https://gjs.guide/extensions/review-guidelines/best-practices.html). These are guidance references; the extension has not received an EGO review or approval.
 
