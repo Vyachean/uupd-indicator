@@ -46,6 +46,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: uupd-indicator-gnome51-shell-extension
-          path: build-artifacts/uupd-indicator@projectbluefin.io.shell-extension.zip
+          path: build-artifacts/uupd-indicator@vyachean.github.io.shell-extension.zip
           if-no-files-found: error
           retention-days: 30
