@@ -14,10 +14,10 @@ schema=org.gnome.shell.extensions.uupd-indicator
 schema_file="schemas/$schema.gschema.xml"
 limit=16777216
 die() { printf 'uupd-indicator: %s\n' "$*" >&2; exit 1; }
-usage() { echo "Usage: bash $0 {install|check|update|rollback|uninstall} [--zip FILE --sha256 HASH] [--reinstall]"; }
+usage() { echo "Usage: bash $0 {install|check|update|rollback|uninstall|recover} [--zip FILE --sha256 HASH] [--reinstall]"; }
 [[ $# -gt 0 ]] || { usage; exit 1; }
 action=$1; shift
-case "$action" in -h|--help) usage; exit 0;; install|check|update|rollback|uninstall) ;; *) die "Unknown action";; esac
+case "$action" in -h|--help) usage; exit 0;; install|check|update|rollback|uninstall|recover) ;; *) die "Unknown action";; esac
 local_zip= expected= reinstall=0
 while (($#)); do
   if [[ "$1" == --reinstall ]]; then reinstall=1; shift; continue; fi
@@ -41,8 +41,56 @@ backup="$root/previous"
 mkdir -p -- "$root"
 exec 9>"$root/lock"
 flock -n 9 || die "Another installer is running"
+# The old installation and backup are copied before any mutation. A pending
+# marker survives an interrupted process; recovery never consumes the snapshots.
+restore_tree() {
+  local source=$1 dest=$2 work=$3
+  [[ ! -L "$dest" && ! -L "$source" ]] || return 1
+  rm -rf -- "$work" || return 1
+  if [[ -d "$source" ]]; then
+    cp -a -- "$source" "$work" || return 1
+  fi
+  rm -rf -- "$dest" || return 1
+  if [[ -d "$work" ]]; then mv -T -- "$work" "$dest" || return 1; fi
+}
+recover_transaction() {
+  local tx=$1 enabled_now original_enabled
+  [[ -d "$tx" && ! -L "$tx" && -f "$tx/pending" && ! -L "$tx/pending" ]] || return 1
+  original_enabled=$(cat -- "$tx/pending") || return 1
+  [[ "$original_enabled" == 0 || "$original_enabled" == 1 ]] || return 1
+  enabled_now=$(gnome-extensions list --enabled) || return 1
+  if grep -Fxq "$uuid" <<<"$enabled_now"; then
+    gnome-extensions disable "$uuid" || return 1
+  fi
+  mkdir -p -- "$(dirname "$target")" || return 1
+  restore_tree "$tx/old" "$target" "$tx/restore-target" || return 1
+  restore_tree "$tx/prior" "$backup" "$tx/restore-backup" || return 1
+  if [[ "$original_enabled" == 1 ]]; then
+    gnome-extensions enable "$uuid" || return 1
+  fi
+  mv -T -- "$tx/pending" "$tx/recovered" || return 1
+  rm -rf -- "$tx"
+}
+pending=()
+for dir in "$root"/transaction.*; do
+  if [[ -f "$dir/pending" ]]; then pending+=("$dir"); fi
+done
+if ((${#pending[@]})); then
+  ((${#pending[@]} == 1)) || die "Multiple interrupted transactions; inspect $root manually"
+  [[ "$action" == recover ]] || die "Interrupted installation. Run bash $0 recover before retrying"
+  recover_transaction "${pending[0]}" || die "Recovery failed; snapshots preserved in ${pending[0]}"
+  echo "Previous installation restored. Log out and back in."
+  exit 0
+fi
+if [[ "$action" == recover ]]; then echo "No interrupted installation"; exit 0; fi
 tmp=$(mktemp -d "$root/transaction.XXXXXXXX")
-cleanup() { rm -rf -- "$tmp"; }
+cleanup() {
+  if [[ -f "$tmp/pending" ]]; then
+    printf 'Interrupted transaction preserved at %s\n' "$tmp" >&2
+  else
+    rm -rf -- "$tmp"
+  fi
+}
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -185,49 +233,41 @@ else
   previous=$(installed_version "$backup") || exit 1
   ((previous)) || die "No previous version"
   compatible "$backup/metadata.json"
-  staged="$backup"
+  staged="$tmp/new"
+  cp -a -- "$backup" "$staged"
 fi
 
-# Move the old tree aside, install the prepared tree, and restore on failure.
-# Keep recoverable files if the recovery itself fails.
+# All installation/rollback moves stay on one filesystem. Keep independent
+# snapshots of both previous trees until the transaction is committed.
 [[ ! -L "$backup" ]] || die "Unsafe backup path"
-mkdir -p "$(dirname "$target")"
-old="$tmp/old"
-prior="$tmp/prior"
-moved=0 installed=0 disabled=0 rotated=0
+mkdir -p -- "$(dirname "$target")"
+[[ "$(stat -c %d "$root")" == "$(stat -c %d "$(dirname "$target")")" ]] || die "Installation and state directories must be on the same filesystem"
+if ((current)); then cp -a -- "$target" "$tmp/old"; fi
+if [[ -e "$backup" ]]; then
+  [[ -d "$backup" ]] || die "Invalid backup directory"
+  cp -a -- "$backup" "$tmp/prior"
+fi
+printf '%s\n' "$was_enabled" > "$tmp/plan"
+mv -T -- "$tmp/plan" "$tmp/pending"
 recover() {
   local result=$?
   trap - EXIT
   if ((result)); then
-    set +e
-    failed=0
-    if ((installed)); then
-      if ((was_enabled)); then gnome-extensions disable "$uuid" >/dev/null 2>&1; fi
-      if [[ "$action" == rollback ]]; then mv -T -- "$target" "$backup" || failed=1
-      else rm -rf -- "$target" || failed=1; fi
-    fi
-    if ((moved)); then
-      if [[ -d "$old" ]]; then mv -T -- "$old" "$target" || failed=1
-      else echo "Previous installation not found at $old" >&2; failed=1; fi
-    fi
-    if ((rotated)); then mv -T -- "$prior" "$backup" || failed=1; fi
-    if ((disabled)); then gnome-extensions enable "$uuid" || failed=1; fi
-    if ((failed)); then echo "Recovery incomplete; preserved $tmp" >&2; exit "$result"; fi
+    recover_transaction "$tmp" || printf 'Recovery incomplete; snapshots preserved at %s\n' "$tmp" >&2
   fi
   cleanup
   exit "$result"
 }
 trap recover EXIT
-if ((was_enabled)); then gnome-extensions disable "$uuid"; disabled=1; fi
-if ((current)); then mv -T -- "$target" "$old"; moved=1; fi
-mv -T -- "$staged" "$target"; installed=1
+if ((was_enabled)); then gnome-extensions disable "$uuid"; fi
+if ((current)); then mv -T -- "$target" "$tmp/retired"; fi
+mv -T -- "$staged" "$target"
 if ((was_enabled)); then gnome-extensions enable "$uuid"; fi
-if ((moved)); then
-  if [[ -e "$backup" ]]; then mv -T -- "$backup" "$prior"; rotated=1; fi
-  mv -T -- "$old" "$backup"
+if ((current)); then
+  if [[ -e "$backup" ]]; then mv -T -- "$backup" "$tmp/retired-backup"; fi
+  cp -a -- "$tmp/old" "$backup"
 fi
-# Commit the transaction before reporting success. No recovery handler runs
-# after the previous tree has been rotated into its permanent backup location.
+mv -T -- "$tmp/pending" "$tmp/committed"
 trap cleanup EXIT
 echo "Done. Log out and back in to load the new code."
 if ((!current)); then echo "Then enable: gnome-extensions enable $uuid"; fi
