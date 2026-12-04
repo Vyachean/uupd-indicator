@@ -1,196 +1,204 @@
-# Universal Blue Update Indicator
+# Uupd Activity Indicator
 
-`uupd-indicator` is a GNOME Shell extension for Universal Blue, Bluefin, and compatible systems that expose `uupd.service` and `uupd.timer`. By default it shows a pulsing download indicator only while automatic updates are running, a restart-required icon when an update is staged and waiting for reboot, and a warning icon when the last automatic run fails.
+`uupd-indicator` is a passive GNOME Shell extension for systems using Universal Blue Update. **Bluefin with GNOME Shell 51** is the primary development and acceptance target. Other GNOME 51 systems with equivalent uupd integration are candidates; real-host verification is still pending. It reflects the existing `uupd.service` and `uupd.timer` state in the top bar; it does not manage updates, start updates, or block them.
 
-[screencast](https://github.com/user-attachments/assets/bfa39984-85b9-4b1c-b3bd-faae13dd6f76)
+Bluefin performs routine updates quietly in the background. The indicator gives users a small amount of context when that work may explain temporary system load, while keeping the automatic update workflow intact.
+
+## Quick start
+
+Install the latest stable release from [GitHub Releases](https://github.com/Vyachean/uupd-indicator/releases), independently of EGO. Open Terminal in your GNOME session and copy each command block separately.
+
+**1. Download the installer (nothing is executed):**
+
+```bash
+curl -q -fLsS --proto '=https' --proto-redir '=https' --max-time 60 -o "$HOME/uupd-indicator-update.sh.download" https://github.com/Vyachean/uupd-indicator/releases/latest/download/uupd-indicator-update.sh && mv -- "$HOME/uupd-indicator-update.sh.download" "$HOME/uupd-indicator-update.sh"
+```
+
+Only continue if the download succeeded. [View the installer source](https://github.com/Vyachean/uupd-indicator/blob/main/uupd-indicator-update.sh) or open the downloaded file in a text editor to review it before running it.
+
+**2. Install:**
+
+```bash
+bash "$HOME/uupd-indicator-update.sh" install
+```
+
+**3. Enable:** Log out and back in, then run:
+
+```bash
+gnome-extensions enable uupd-indicator@vyachean.github.io
+```
+
+### Update later
+
+Copy this command to install the newest compatible stable release:
+
+```bash
+bash "$HOME/uupd-indicator-update.sh" update
+```
+
+Log out and back in after a successful update. Your existing enabled/disabled state and preferences are retained. The same saved script can check, roll back or uninstall the extension. If the installed files need repair, use `bash "$HOME/uupd-indicator-update.sh" update --reinstall`. Download a fresh copy using step 1 if you want to update the installer itself.
+
+If you are migrating from the old UUID, follow the [migration instructions](https://github.com/Vyachean/uupd-indicator#migration-from-the-original-uuid) first. These commands require a published stable release. For an explicitly selected test release, open its [GitHub release page](https://github.com/Vyachean/uupd-indicator/releases) and copy its version-specific download and install commands. A downloaded helper also supports `install --tag v2`, `update --tag v2` and `check --tag v2` (replace v2 with the published tag). Prereleases are never selected by the default update command.
+
+## What it shows
+
+[Screencast](https://github.com/user-attachments/assets/bfa39984-85b9-4b1c-b3bd-faae13dd6f76)
 
 ![total bar](/screenshots/screenshot1.png)
 ![detail](/screenshots/screenshot2.png)
 ![on click](/screenshots/screenshot3.png)
 ![restart required](/screenshots/screenshot-reboot-required-indicator.png)
 
-## Why this exists
+The default `Auto` mode hides the indicator while idle, shows a pulsing icon while automatic updates run, shows a warning when the last run failed, and can show a restart-required icon when a staged deployment requires reboot. `Always` mode keeps a neutral idle icon visible when no higher-priority state applies. Preferences are available from the GNOME Extensions app or with:
 
-Bluefin and other Universal Blue systems are designed around quiet, automatic background updates. This is intentional: routine system maintenance should happen without asking the user to manually manage updates.
+```bash
+gnome-extensions prefs uupd-indicator@vyachean.github.io
+```
 
-However, invisible background work can be confusing on laptops. Automatic updates may temporarily use CPU, disk, network, and battery. When a laptop suddenly becomes warm, noisy, slower, or starts draining battery without any visible reason, the user has no simple way to tell whether the system is doing expected maintenance or whether something is wrong.
+The extension reports only states it can observe. Always mode distinguishes unknown or unavailable uupd data from idle and explicitly disabled automatic updates. An independently confirmed restart requirement can still be displayed. It does not read the journal or claim exact phases, percentages, or package-level progress. Restart-required is derived from a separate, timeout-bounded `bootc status --json` probe, with the read-only rpm-ostree system D-Bus `Deployments` property as a fallback; unknown probe results do not produce a restart prompt. Deployment state is refreshed on enable, update completion, menu open, resume and rpm-ostree Sysroot property changes. External bootc-only changes may not be reflected until a refresh.
 
-`uupd-indicator` exists to make that specific background activity visible.
+## Installation details
 
-It does not manage updates, trigger updates, block updates, or ask the user to take action. It only reflects the state of the existing `uupd.service` / `uupd.timer` workflow in the GNOME top bar.
+The primary distribution channel is [GitHub Releases](https://github.com/Vyachean/uupd-indicator/releases). GNOME's EGO updater does not manage this extension. Prereleases require successful CI; promotion to stable additionally requires real Bluefin acceptance of the exact published ZIP.
 
-The goal is deliberately modest:
+**Requirements:** compatible GNOME Shell, `gnome-extensions`, Bash, `jq`, `flock`, `unzip`, `sha256sum`, `glib-compile-schemas`, standard GNU coreutils and `curl` (online operations only). No root access, Python, Node.js, compiled updater, or source checkout is needed. The helper is an inspectable text script; download it before executing, never pipe remote content to a shell.
 
-- explain otherwise invisible update-related load;
-- reduce confusion when a laptop heats up, slows down, or uses more battery during automatic maintenance;
-- show when automatic update work is running or has failed;
-- avoid requiring terminal commands just to understand what the system is doing;
-- stay passive and avoid interrupting the user.
+Other operations (assuming the helper was saved in your home directory as above):
 
-This keeps Bluefin's quiet automatic update model intact while giving users who want it a small amount of operational context.
+```bash
+bash "$HOME/uupd-indicator-update.sh" check
+```
 
-## Requirements
+```bash
+bash "$HOME/uupd-indicator-update.sh" rollback
+```
 
-- GNOME Shell 49 or 50
-- Universal Blue, Bluefin, or a compatible system with `uupd.service` and `uupd.timer`
-- systemd
-- `gnome-extensions` command
-- `just`
+```bash
+bash "$HOME/uupd-indicator-update.sh" uninstall
+```
 
-## Quick install
+These are explicit user commands, not background jobs. Update and rollback require logout/login to load the new JavaScript. A network, integrity, or compatibility failure must not replace the installed version. The helper retains one previous working copy; uninstall retains settings and rollback data. If the installer reports an interrupted transaction, restore the previous files and enabled state before retrying:
+
+```bash
+bash "$HOME/uupd-indicator-update.sh" recover
+```
+
+Do not delete the saved transaction directory until recovery succeeds.
+
+For offline installation, download the extension ZIP and `release.json` or `SHA256SUMS` from the same release, then provide the published SHA-256 to the helper:
+
+```bash
+bash "$HOME/uupd-indicator-update.sh" install --zip ./uupd-indicator.shell-extension.zip --sha256 YOUR_PUBLISHED_SHA256
+```
+
+Replace the placeholder with the actual 64-character checksum. Alternatively, verify the ZIP against the release checksum and use the standard GNOME installer:
+
+```bash
+gnome-extensions install ./uupd-indicator.shell-extension.zip
+```
+
+For an existing installation, use the helper for rollback and enabled-state preservation, or disable the extension and use `gnome-extensions install --force` followed by logout/login and restore the previous enabled state manually. Do not disable GNOME compatibility checks.
+
+See [independent release process](docs/independent-release.md) for the trust model and publication requirements.
+
+## Migration from the original UUID
+
+The independent fork now uses `uupd-indicator@vyachean.github.io`. The previous UUID `uupd-indicator@projectbluefin.io` belongs to the original project namespace and cannot be upgraded in place. In an existing GNOME session, disable the old extension first:
+
+```bash
+gnome-extensions disable uupd-indicator@projectbluefin.io
+```
+
+Log out and back in before installing or enabling the new UUID (GNOME may keep the old JavaScript/GObject types loaded until logout). Install using the release or development workflow documented here. The GSettings schema ID and path remain unchanged, so existing saved preferences are retained. Verify that the new extension works before optionally uninstalling the old user extension with `gnome-extensions uninstall uupd-indicator@projectbluefin.io`. Do not enable both copies. To roll back, disable the new extension, log out and back in, then re-enable the old copy if still installed. This is a one-time manual migration; subsequent updates use the new UUID.
+
+## Source installation and development updates
+
+For development, use GNOME 51, Node.js 22.13+, npm, just, GJS, Python 3 and GNOME extension/schema tooling. This workflow builds from source and is separate from release installation.
 
 ```bash
 git clone https://github.com/Vyachean/uupd-indicator.git
 cd uupd-indicator
+npm ci
 just install
 ```
 
-`just install` copies the extension into your user-local GNOME Shell extensions directory, compiles the extension GSettings schema, enables it with `gnome-extensions`, and prints a reminder if GNOME Shell needs a logout/login cycle before the icon appears.
-
-## Update
+To update a development checkout:
 
 ```bash
 cd uupd-indicator
 git pull
+npm ci
 just update
 ```
 
-`just update` refreshes the installed files from your current checkout, recompiles the extension schema, and re-enables the extension when possible.
+`just update` rebuilds and refreshes the installed extension files. It does not update the operating system. To remove the installed copy while keeping the checkout, run `just uninstall`.
 
-## Uninstall
+## Install a verified CI build
+
+The required CI workflow uploads an artifact named `uupd-indicator-gnome51-shell-extension`. The downloaded GitHub artifact is an **outer ZIP wrapper**; inside it is the actual GNOME extension archive, `uupd-indicator@vyachean.github.io.shell-extension.zip`, uploaded from `build-artifacts/`. GNOME's installer needs the inner `*.shell-extension.zip`, which has `metadata.json` at its root. Extract the outer wrapper, then pass the inner archive to `gnome-extensions`. Do not extract the inner extension archive. This route needs no Node.js, npm, or source checkout on the Bluefin host.
+
+When downloading from the browser, extract the downloaded artifact ZIP into a folder with your file manager's Extract action or with `unzip`:
 
 ```bash
+unzip ./uupd-indicator-gnome51-shell-extension.zip -d ./uupd-ci
+```
+
+With GitHub CLI, `gh run download` extracts the outer wrapper for you. This command prompts for the ID of the successful workflow run you selected:
+
+```bash
+read -rp "Successful workflow run ID: " RUN_ID
+gh run download "$RUN_ID" \
+  --repo Vyachean/uupd-indicator \
+  --name uupd-indicator-gnome51-shell-extension \
+  --dir ./uupd-ci
+```
+
+First install:
+
+```bash
+gnome-extensions install ./uupd-ci/uupd-indicator@vyachean.github.io.shell-extension.zip
+gnome-extensions enable uupd-indicator@vyachean.github.io
+```
+
+Update an existing install from a newer verified archive:
+
+```bash
+gnome-extensions install --force ./uupd-ci/uupd-indicator@vyachean.github.io.shell-extension.zip
+gnome-extensions enable uupd-indicator@vyachean.github.io
+```
+
+If GNOME Shell does not load the installed files immediately, log out and back in. CI archive verification covers the package structure; the Bluefin GNOME Shell 51 host check remains pending until a real host acceptance run is recorded.
+
+If `gnome-extensions install` reports that `metadata.json` is missing, the outer GitHub artifact ZIP was passed to it. Extract that wrapper and install the inner `uupd-indicator@vyachean.github.io.shell-extension.zip` shown above.
+
+## Development and verification
+
+The extension is written in strict TypeScript and built for GNOME's GJS runtime. The build emits JavaScript into `dist/uupd-indicator@vyachean.github.io`; that generated tree is what packaging and installation use. The extension coordinates systemd state, deployment status, settings, and indicator presentation through separate providers and state/formatting helpers.
+
+```bash
+npm ci
+npm run build
+npm run typecheck
+npm run lint
+just package
+```
+
+`npm run lint` runs Oxlint with type-aware TypeScript rules enabled through `oxlint-tsgolint`; `npm run typecheck` separately runs the TypeScript compiler.
+
+The packaged-extension smoke tests run under `gnome-shell-test-tool` with isolated XDG directories and private D-Bus buses. The main smoke supplies controlled provider snapshots and checks startup/registration, `Auto`/`Always` state priority, popup rows, dismissal, animation behavior against Shell animation and reduced-motion settings, and cleanup after disable/re-enable. A separate preferences smoke asks GNOME Shell to open the GTK/Adwaita preferences window, checks that it appears with the expected title, and closes it. These tests do not query real systemd units or verify real host settings persistence or preferences interaction. Check CI for results for the current revision; the container tests are diagnostic coverage only. **Real Bluefin GNOME Shell 51 verification remains pending and unverified** until evidence from a real host session is recorded. See [GNOME 51 verification](docs/gnome51-verification.md) for the acceptance procedure and limits of each check.
+
+For porting and review guidance, see the [GNOME Shell 51 extension upgrade guide](https://gjs.guide/extensions/upgrading/gnome-shell-51.html), [EGO review guidelines](https://gjs.guide/extensions/review-guidelines/review-guidelines.html), and [GNOME extension best practices](https://gjs.guide/extensions/review-guidelines/best-practices.html). These are engineering references; EGO publication or approval is not a release requirement.
+
+Useful helpers:
+
+```bash
+just status
+just logs
 just uninstall
 ```
 
-This removes only the installed copy from your user extensions directory. It does not delete the source repository.
+## License and credits
 
-## Usage
+GPLv3; see [LICENSE](LICENSE) and [NOTICE](NOTICE) for attribution and source references. See [independent release process](docs/independent-release.md) for release and maintainer requirements.
 
-The extension watches `uupd.service` and `uupd.timer` over D-Bus. The default visibility mode is `Auto`, which keeps the current top-bar behavior: hidden while inactive, pulsing while updates run, showing a restart-required icon when a staged deployment requires reboot, and showing a warning icon when the last automatic run fails.
-
-When the indicator is visible, update-related background work may be one reason for temporary CPU, disk, network, battery, or thermal activity.
-
-An optional `Always` visibility mode is available in the extension preferences. In that mode the indicator remains visible in the top bar even while `uupd.service` is inactive, using a neutral `view-refresh-symbolic` idle icon without fake progress percentages unless a higher-priority updating, failed, or restart-required state applies.
-
-## UX and status model
-
-The extension shows that an automatic update is running, has failed, is staged for reboot, or is idle based on the systemd and deployment signals it can safely observe. It does not parse `journalctl`, it does not shell out for normal UI updates, and it does not invent exact package-level or phase-level progress.
-
-Deployment status checks are the only subprocess-based probe. When restart-required status is enabled, the extension asynchronously runs `bootc status --json` when `bootc` is available, then falls back to `rpm-ostree status --json`. Each probe is timeout-bounded. If neither command is available, or if neither command can prove a clean or staged deployment state, restart-required remains unknown and no restart icon is shown.
-
-Because `uupd` does not currently expose a stable progress API to the extension, the indicator can show that an automatic update is running, failed, staged for reboot, or is scheduled through `uupd.timer`, but it cannot show internal phases, exact percentages, or package-by-package progress.
-
-If the last automatic `uupd.service` run fails, the top bar shows a warning icon instead of silently hiding the problem. The popup includes the systemd result and exit status when systemd exposes them, and the warning can be dismissed for the current failed state.
-
-Restart-required is derived separately from service activity. A successful `uupd.service` completion by itself is not treated as restart-required; that status must come from a dedicated deployment-status source.
-
-The indicator state priority is:
-
-1. `updating`
-2. `failed` unless dismissed
-3. `reboot-required` when the restart-required preference is enabled
-4. `idle` in `Always` visibility mode
-5. `hidden`
-
-When `uupd.service` is inactive, the indicator stays hidden in `Auto` mode unless restart-required is active and enabled. In `Always` mode it stays visible as a neutral idle indicator and shows only a compact user-facing summary with status, automatic updates state, and the next scheduled check when systemd exposes it.
-
-## Preferences
-
-Open the GNOME Extensions app or run `gnome-extensions prefs uupd-indicator@projectbluefin.io`, then choose one of:
-
-- `Auto`: show only while updates run, when a staged deployment requires reboot, or when an update fails
-- `Always`: keep the indicator visible in the top bar
-- `Show restart-required status`: keep the indicator visible when a staged deployment requires reboot; disable it to hide that state in `Auto` mode and fall back to idle in `Always` mode
-
-## Status and logs
-
-Check whether the extension is installed and enabled, and whether the relevant systemd units exist:
-
-```bash
-just status
-```
-
-View recent GNOME Shell logs for troubleshooting:
-
-```bash
-just logs
-```
-
-List all available helper commands:
-
-```bash
-just
-```
-
-## Automatic updates
-
-Enable or disable the host update timer with:
-
-```bash
-ujust toggle-updates
-```
-
-Run the same command again to toggle automatic updates off.
-
-The extension does not update itself automatically. To update the installed extension files after new commits are pulled, run:
-
-```bash
-git pull
-just update
-```
-
-## Troubleshooting
-
-### The extension does not appear after install
-
-- Run `just status` to confirm the extension is installed under your user extensions directory and visible to `gnome-extensions`.
-- If GNOME Shell does not pick up the new files immediately, log out and log back in.
-- If `gnome-extensions` is missing, install the GNOME Shell extension tools for your system and run `just install` again.
-
-### The icon is not visible
-
-- In the default `Auto` mode, make sure automatic updates are enabled with `ujust toggle-updates`.
-- Confirm that `uupd.timer` exists and is enabled by running `just status`.
-- If the extension was just installed or updated, log out and log back in before assuming GNOME Shell failed to load it.
-
-### Updates are not detected
-
-- Run `just status` and verify that `uupd.timer` exists and that `uupd.service` is visible to `systemctl`.
-- Check the next scheduled timer run with `systemctl list-timers --all uupd.timer`.
-- Use `just logs` to inspect recent GNOME Shell messages for extension errors.
-
-### How to check status
-
-```bash
-just status
-```
-
-### How to view logs
-
-```bash
-just logs
-```
-
-### When logout/login is needed
-
-- After a first install, GNOME Shell may not detect the new extension immediately.
-- After an update, GNOME Shell may keep the old extension process until the next session restart.
-- If `just install` or `just update` says the extension was copied and enabled but the icon still does not appear, log out and log back in.
-
-## Development / verification
-
-Development and verification notes, including GNOME 50 host checks, CI coverage, smoke-test limitations, and manual D-Bus/systemd debugging commands, live in [docs/gnome50-verification.md](docs/gnome50-verification.md).
-
-## License
-
-GPLv3
-
-## Credits
-
-- Based on the VanillaOS Update Check Extension
-- Universal Blue Contributors
-
-## Contributing
-
-Contributions are welcome. Issues and pull requests are welcome too.
+Contributions are welcome through issues and pull requests.

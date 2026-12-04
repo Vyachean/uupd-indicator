@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-UUID="uupd-indicator@projectbluefin.io"
+UUID="uupd-indicator@vyachean.github.io"
 
 info() {
   printf '%s\n' "$*"

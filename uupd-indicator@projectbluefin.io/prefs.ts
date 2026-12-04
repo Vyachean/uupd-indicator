@@ -11,18 +11,19 @@ import {
   getShowRebootRequired,
   getVisibilityMode,
   SHOW_REBOOT_REQUIRED_KEY,
+  VISIBILITY_MODE_KEY,
   VISIBILITY_MODE_ALWAYS,
   VISIBILITY_MODE_AUTO,
 } from "./lib/settings.js";
 
 export default class UupdIndicatorPreferences extends ExtensionPreferences {
-  fillPreferencesWindow(window) {
+  override async fillPreferencesWindow(window: Adw.PreferencesWindow): Promise<void> {
     const settings = createExtensionSettings(this);
     const visibilityOptions = [
       {
         id: VISIBILITY_MODE_AUTO,
         label: _("Auto"),
-        subtitle: _("Show only while updates run or when an update fails"),
+        subtitle: _("Show during updates, failures or when a restart is required"),
       },
       {
         id: VISIBILITY_MODE_ALWAYS,
@@ -30,6 +31,7 @@ export default class UupdIndicatorPreferences extends ExtensionPreferences {
         subtitle: _("Keep the indicator visible in the top bar"),
       },
     ];
+    const defaultVisibilityOption = visibilityOptions[0]!;
     const page = new Adw.PreferencesPage({
       title: _("General"),
       icon_name: "preferences-system-symbolic",
@@ -42,19 +44,33 @@ export default class UupdIndicatorPreferences extends ExtensionPreferences {
       model: Gtk.StringList.new(visibilityOptions.map(option => option.label)),
     });
 
-    const syncVisibilityRow = comboRow => {
-      const option = visibilityOptions[comboRow.selected] ?? visibilityOptions[0];
+    let syncingVisibilityRow = false;
+    const syncVisibilityRow = (comboRow: Adw.ComboRow): void => {
+      const option = visibilityOptions[comboRow.selected] ?? defaultVisibilityOption;
 
       comboRow.subtitle = option.subtitle;
-      settings.setVisibilityMode(option.id);
+      if (!syncingVisibilityRow)
+        settings.setVisibilityMode(option.id);
     };
 
     const selectedIndex = visibilityOptions.findIndex(
       option => option.id === getVisibilityMode(settings)
     );
+    syncingVisibilityRow = true;
     row.selected = selectedIndex >= 0 ? selectedIndex : 0;
     syncVisibilityRow(row);
+    syncingVisibilityRow = false;
     row.connect("notify::selected", syncVisibilityRow);
+    const visibilitySettingsChangedId = settings.connect(`changed::${VISIBILITY_MODE_KEY}`, () => {
+      const index = visibilityOptions.findIndex(option => option.id === getVisibilityMode(settings));
+      const selected = index >= 0 ? index : 0;
+      if (row.selected === selected)
+        return;
+      syncingVisibilityRow = true;
+      row.selected = selected;
+      syncVisibilityRow(row);
+      syncingVisibilityRow = false;
+    });
 
     const rebootRow = new Adw.SwitchRow({
       title: _("Show restart-required status"),
@@ -63,7 +79,7 @@ export default class UupdIndicatorPreferences extends ExtensionPreferences {
     });
     let syncingRebootRow = false;
 
-    rebootRow.connect("notify::active", switchRow => {
+    rebootRow.connect("notify::active", (switchRow: Adw.SwitchRow) => {
       if (syncingRebootRow)
         return;
 
@@ -85,11 +101,19 @@ export default class UupdIndicatorPreferences extends ExtensionPreferences {
     group.add(rebootRow);
     page.add(group);
     window.add(page);
-    window.connect("destroy", () => {
+    let cleanedUp = false;
+    const cleanup = (): void => {
+      if (cleanedUp)
+        return;
+      cleanedUp = true;
+      if (visibilitySettingsChangedId)
+        settings.disconnect(visibilitySettingsChangedId);
       if (rebootSettingsChangedId)
-        settings.disconnect?.(rebootSettingsChangedId);
+        settings.disconnect(rebootSettingsChangedId);
 
-      settings.destroy?.();
-    });
+      settings.destroy();
+    };
+    window.connect("close-request", cleanup);
+    window.connect("destroy", cleanup);
   }
 }

@@ -2,9 +2,10 @@ import {
   createFallbackSettings,
   createSettingsFacade,
   getShowRebootRequired,
+  getVisibilityMode,
   SHOW_REBOOT_REQUIRED_KEY,
   VISIBILITY_MODE_KEY,
-} from "../uupd-indicator@projectbluefin.io/lib/settings.js";
+} from "../dist/uupd-indicator@vyachean.github.io/lib/settings.js";
 
 function assert(condition, message) {
   if (!condition)
@@ -13,8 +14,14 @@ function assert(condition, message) {
 
 const settings = createFallbackSettings();
 
+assert(getVisibilityMode(null) === "auto", "Visibility helper should default to auto when settings are unavailable");
+assert(getVisibilityMode({}) === "auto", "Visibility helper should default to auto when the getter is unavailable");
 assert(getShowRebootRequired(null) === true, "Helper should default show-reboot-required to true when settings are unavailable");
 assert(getShowRebootRequired({}) === true, "Helper should default show-reboot-required to true when a facade does not expose the getter");
+assert(
+  getShowRebootRequired({ getShowRebootRequired: () => false }) === false,
+  "Helper should read an available show-reboot-required getter",
+);
 assert(getShowRebootRequired(settings) === true, "Default show-reboot-required should be true");
 assert(settings.getShowRebootRequired() === true, "Fallback settings should expose show-reboot-required as true by default");
 

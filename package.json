@@ -1,0 +1,20 @@
+{
+  "name": "uupd-indicator",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "build": "node scripts/build-extension.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint --config .oxlintrc.json uupd-indicator@projectbluefin.io types && oxlint --config .oxlintrc-build.json scripts/build-extension.mjs"
+  },
+  "devDependencies": {
+    "@girs/gjs": "5.6.0",
+    "@girs/gnome-shell": "51.0.1",
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
+    "typescript": "5.9.3"
+  }
+}

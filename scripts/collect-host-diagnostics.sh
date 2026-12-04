@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -u
 
-UUID="${UUID:-uupd-indicator@projectbluefin.io}"
+UUID="${UUID:-uupd-indicator@vyachean.github.io}"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
-EXT_SRC="$REPO_ROOT/$UUID"
-EXT_DST="$HOME/.local/share/gnome-shell/extensions/$UUID"
+EXT_SRC="$REPO_ROOT/dist/$UUID"
+EXT_DST="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$UUID"
 REPORT="${REPORT:-$REPO_ROOT/host-diagnostics-$(date +%Y%m%d-%H%M%S).md}"
 SINCE="${SINCE:-10 minutes ago}"
 INSTALL_SYMLINK="${INSTALL_SYMLINK:-0}"
@@ -51,6 +51,7 @@ if [ "$INSTALLED_RESOLVED" = "$EXT_SRC" ]; then
 fi
 
 if [ "$INSTALL_SYMLINK" = "1" ] && [ "$SOURCE_MATCH" != "yes" ]; then
+  [ -f "$EXT_SRC/extension.js" ] || { echo "Build the extension first (npm ci && npm run build)." >&2; exit 1; }
   mkdir -p "$(dirname "$EXT_DST")"
   rm -rf "$EXT_DST"
   ln -s "$EXT_SRC" "$EXT_DST"

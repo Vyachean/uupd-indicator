@@ -1,0 +1,22 @@
+Uupd Activity Indicator (uupd-indicator)
+Independent fork of Universal Blue Update Indicator
+
+License: GNU General Public License, version 3 (see LICENSE).
+Existing source attribution: Universal Blue Contributors, copyright 2025.
+Based on Vanilla OS On-going Update Check:
+Copyright 2023 Vanilla OS Contributors <https://github.com/vanilla-os/>
+Upstream source (GPLv3 notice):
+https://github.com/Vanilla-OS/vso-gnome-ext/blob/c8f91eb16ace34bd0ba4033bb7b7493b33cca39b/vso@vanillaos.org/extension.js
+Original uupd-indicator implementation by GitHub user tobehn (2025):
+https://github.com/tobehn/uupd-indicator
+Original announcement and provenance:
+https://github.com/ublue-os/bluefin/discussions/3782
+The original extension source declares GPLv3 and credits Universal Blue Contributors; retain both that notice and the Vanilla OS attribution above.
+Modified indicator, maintained fork and corresponding TypeScript source/build instructions:
+https://github.com/Vyachean/uupd-indicator
+
+The project names identify compatibility and upstream provenance. This notice does not claim endorsement or permission to use a third-party namespace.
+
+Modified 2026-12-04: GNOME 51 TypeScript port, update-state and lifecycle fixes,
+independent fork identity and standalone release/installer tooling.
+Exact release source revision is identified in release.json.

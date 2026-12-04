@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-UUID="uupd-indicator@projectbluefin.io"
+UUID="uupd-indicator@vyachean.github.io"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
-EXT_DIR="$REPO_ROOT/$UUID"
-TEST_SCRIPT="$REPO_ROOT/tests/smoke-extension.js"
-BUILD_DIR="${BUILD_DIR:-$REPO_ROOT/.tmp/smoke-test}"
-ZIP_PATH="$BUILD_DIR/$UUID.shell-extension.zip"
+TEST_SCRIPT="${SMOKE_TEST_SCRIPT:-$REPO_ROOT/tests/smoke-extension.js}"
+ZIP_PATH="${SMOKE_ARCHIVE:-$REPO_ROOT/build-artifacts/$UUID.shell-extension.zip}"
 runtime_dir=""
+system_bus_pid=""
+
+if [[ "$TEST_SCRIPT" != /* ]]; then
+  TEST_SCRIPT="$REPO_ROOT/$TEST_SCRIPT"
+fi
 
 fail() {
   printf 'ERROR: %s\n' "$*" >&2
@@ -16,8 +19,20 @@ fail() {
 }
 
 cleanup() {
+  if [ -n "$system_bus_pid" ]; then
+    kill "$system_bus_pid" >/dev/null 2>&1 || true
+    wait "$system_bus_pid" 2>/dev/null || true
+  fi
   if [ -n "$runtime_dir" ] && [ -d "$runtime_dir" ]; then
-    rm -rf "$runtime_dir"
+    # Session services may still be exiting after dbus-run-session returns.
+    # Retry removal of the disposable directory, without masking the test status.
+    for _attempt in {1..5}; do
+      if rm -rf -- "$runtime_dir" 2>/dev/null; then
+        return 0
+      fi
+      sleep 0.2
+    done
+    rm -rf -- "$runtime_dir"
   fi
 }
 
@@ -26,10 +41,11 @@ print_runtime_diagnostics() {
   gnome-shell --version
 
   if [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
-    printf 'DBUS_SESSION_BUS_ADDRESS: set\n'
+    printf 'DBUS_SESSION_BUS_ADDRESS: supplied (test runs on a private session bus)\n'
   else
-    printf 'DBUS_SESSION_BUS_ADDRESS: unset\n'
+    printf 'DBUS_SESSION_BUS_ADDRESS: unset (test runs on a private session bus)\n'
   fi
+  printf 'DBUS_SYSTEM_BUS_ADDRESS: private disposable bus\n'
 
   printf 'XDG_RUNTIME_DIR: %s\n' "$XDG_RUNTIME_DIR"
   if command -v stat >/dev/null 2>&1; then
@@ -42,32 +58,45 @@ print_runtime_diagnostics() {
 
 command -v gnome-extensions >/dev/null 2>&1 || fail "gnome-extensions is required"
 command -v gnome-shell-test-tool >/dev/null 2>&1 || fail "gnome-shell-test-tool is not installed"
+command -v npm >/dev/null 2>&1 || fail "npm is required to build the staged extension"
+command -v dbus-run-session >/dev/null 2>&1 || fail "dbus-run-session is required"
+command -v dbus-daemon >/dev/null 2>&1 || fail "dbus-daemon is required"
 
 if ! gnome-shell-test-tool --help 2>&1 | grep -F -- "--extension" >/dev/null; then
   fail "gnome-shell-test-tool is installed, but this build does not support --extension. GNOME Shell 50 or newer tooling is required for the packaged-extension smoke test."
 fi
 
-[ -d "$EXT_DIR" ] || fail "extension directory not found: $EXT_DIR"
 [ -f "$TEST_SCRIPT" ] || fail "smoke test script not found: $TEST_SCRIPT"
 
-rm -rf "$BUILD_DIR"
-mkdir -p "$BUILD_DIR"
-
-gnome-extensions pack \
-  --force \
-  --quiet \
-  --out-dir "$BUILD_DIR" \
-  "$EXT_DIR"
+if [ -z "${SMOKE_ARCHIVE:-}" ]; then
+  bash "$SCRIPT_DIR/package-extension.sh"
+fi
 
 [ -f "$ZIP_PATH" ] || fail "expected extension zip was not created: $ZIP_PATH"
+python3 "$SCRIPT_DIR/verify-extension-archive.py" "$ZIP_PATH"
 
-if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
-  runtime_parent="${RUNNER_TEMP:-/tmp}"
-  runtime_dir="$(mktemp -d "$runtime_parent/uupd-indicator-runtime.XXXXXX")"
-  chmod 700 "$runtime_dir"
-  export XDG_RUNTIME_DIR="$runtime_dir"
-  trap cleanup EXIT
-fi
+runtime_parent="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
+runtime_dir="$(mktemp -d "$runtime_parent/uupd-indicator-smoke.XXXXXX")"
+chmod 700 "$runtime_dir"
+mkdir -p "$runtime_dir/data" "$runtime_dir/config" "$runtime_dir/cache"
+export XDG_RUNTIME_DIR="$runtime_dir"
+export XDG_DATA_HOME="$runtime_dir/data"
+export XDG_CONFIG_HOME="$runtime_dir/config"
+export XDG_CACHE_HOME="$runtime_dir/cache"
+trap cleanup EXIT
+
+system_bus_address_file="$runtime_dir/system-bus.address"
+system_bus_log="$runtime_dir/system-bus.log"
+dbus-daemon --session --nofork --address="unix:path=$runtime_dir/system-bus.sock" \
+  --print-address=1 >"$system_bus_address_file" 2>"$system_bus_log" &
+system_bus_pid=$!
+for _attempt in {1..50}; do
+  [ -s "$system_bus_address_file" ] && break
+  kill -0 "$system_bus_pid" 2>/dev/null || fail "private D-Bus system bus failed to start: $(cat "$system_bus_log")"
+  sleep 0.1
+done
+[ -s "$system_bus_address_file" ] || fail "timed out waiting for private D-Bus system bus"
+export DBUS_SYSTEM_BUS_ADDRESS="$(head -n 1 "$system_bus_address_file")"
 
 print_runtime_diagnostics
 
@@ -78,9 +107,4 @@ command=(
   "$TEST_SCRIPT"
 )
 
-if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
-  command -v dbus-run-session >/dev/null 2>&1 || fail "dbus-run-session is required when no DBUS_SESSION_BUS_ADDRESS is set"
-  dbus-run-session -- "${command[@]}"
-else
-  "${command[@]}"
-fi
+dbus-run-session -- "${command[@]}"
