@@ -8,7 +8,7 @@ Upstream source (GPLv3 notice):
 https://github.com/Vanilla-OS/vso-gnome-ext/blob/c8f91eb16ace34bd0ba4033bb7b7493b33cca39b/vso@vanillaos.org/extension.js
 Original indicator announcement:
 https://github.com/ublue-os/bluefin/discussions/3782
-Maintained fork and corresponding TypeScript source/build instructions:
+Modified indicator, maintained fork and corresponding TypeScript source/build instructions:
 https://github.com/Vyachean/uupd-indicator
 
 The project names identify compatibility and upstream provenance. This notice does not claim endorsement or permission to use a third-party namespace.
