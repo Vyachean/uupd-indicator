@@ -166,6 +166,40 @@ exec /usr/bin/mv "$@"
         self.assertEqual(self.state.read_text(), UUID + "\n")
         self.assertEqual((self.target / "marker").read_text(), "previous version")
 
+    def test_interrupted_transaction(self):
+        self.local()
+        self.local(self.newer(), "update")
+        self.state.write_text(UUID + "\n")
+        (self.target / "marker").write_text("current")
+        v = META["version"] + 2
+        third = modified({"version": v, "version-name": str(v)})
+        backup = self.home / "data/uupd-indicator/previous"
+        (backup / "marker").write_text("older backup")
+        for sig in ("TERM", "KILL"):
+            marker = self.home / "interrupt-triggered"
+            marker.unlink(missing_ok=True)
+            self.stub("mv", f"""case "$*" in
+*/transaction.*/new* )
+  if [ ! -e "$TEST_HOME/interrupt-triggered" ]; then
+    touch "$TEST_HOME/interrupt-triggered"
+    /usr/bin/mv "$@"
+    kill -{sig} "$PPID"
+    exit 0
+  fi;;
+esac
+exec /usr/bin/mv "$@"
+""")
+            self.local(third, "update", ok=False)
+            self.assertTrue(marker.exists())
+            if sig == "KILL":
+                self.run_helper("check", ok=False)
+                self.run_helper("recover")
+            self.assertEqual(self.version(), META["version"] + 1)
+            self.assertEqual((self.target / "marker").read_text(), "current")
+            self.assertEqual((backup / "marker").read_text(), "older backup")
+            self.assertEqual(self.state.read_text(), UUID + "\n")
+            self.assertIn("No interrupted installation", self.run_helper("recover").stdout)
+
     def test_release_assets(self):
         out = self.home / "release"
         cmd = ["python3", str(ROOT / "scripts/prepare-release.py")]
