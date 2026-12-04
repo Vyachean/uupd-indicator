@@ -27,7 +27,7 @@ just package
 
 `npm run lint` runs Oxlint with type-aware TypeScript rules enabled through `oxlint-tsgolint` (`typeAware` and `typeCheck` in `.oxlintrc.json`). `npm run typecheck` separately runs the TypeScript compiler.
 
-The required static workflow also runs the systemd adapter simulation against a fake `org.freedesktop.systemd1` service on a private D-Bus. It sends baseline inactive/successful properties, an `activating` transition, then an inactive/successful transition, and checks provider state updates. It does not query host units or start an update.
+The required static workflow also runs the systemd adapter simulation against a fake `org.freedesktop.systemd1` service on a private D-Bus. It verifies private `Manager.Subscribe`, baseline inactive/successful properties, an `activating` transition, then an inactive/successful transition, authoritative file-state refresh after `UnitFilesChanged`, and recovery on unit removal/reappearance and manager owner loss/reacquisition. It does not query host units or start an update.
 
 The hosted Fedora 45 smoke workflow runs the indicator, preferences, and lifecycle checks after creating and verifying the ZIP. The commands below describe their intended coverage; check the current workflow run for results for the current revision. Each run uses temporary XDG runtime/data/config/cache directories, a private system D-Bus, and a private session bus. They do not use the host's systemd units or host settings.
 

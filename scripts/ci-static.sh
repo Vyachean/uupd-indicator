@@ -24,7 +24,7 @@ echo "==> Compile GSettings schema"
 glib-compile-schemas dist/uupd-indicator@vyachean.github.io/schemas
 
 echo "==> Run GJS unit tests against staged extension"
-for test in tests/settings-fallback.js tests/deployment-status.js tests/coordinator.js tests/state.js; do
+for test in tests/settings-fallback.js tests/deployment-status.js tests/coordinator.js tests/state.js tests/formatting.js; do
   [ -f "$test" ] || { echo "ERROR: required test is missing: $test" >&2; exit 1; }
   gjs -m "$test"
 done
@@ -52,4 +52,24 @@ fi
 echo "==> Build and verify GNOME extension archive"
 OUTPUT_DIR="$REPO_ROOT/build-artifacts" SKIP_BUILD=1 bash scripts/package-extension.sh
 
+echo "==> Test standalone release installer and manifest"
+bash -n uupd-indicator-update.sh
+shellcheck --severity=warning uupd-indicator-update.sh
+if [ "$(id -u)" -eq 0 ]; then
+  runuser -u nobody -- python3 tests/independent-distribution.py
+else
+  python3 tests/independent-distribution.py
+fi
+
+echo "==> Assemble and verify complete release assets without publication"
+release_dir="$(mktemp -d)"
+trap 'rm -rf -- "$release_dir"' EXIT
+release_tag="v$(jq -r .version uupd-indicator@projectbluefin.io/metadata.json)"
+bash scripts/assemble-release.sh "$release_tag" "$(git rev-parse HEAD)" "$release_dir/assets"
+tar -tzf "$release_dir/assets/uupd-indicator-$release_tag-source.tar.gz" > "$release_dir/source-files"
+grep -Fxq "uupd-indicator-$release_tag/uupd-indicator-update.sh" "$release_dir/source-files"
+grep -Fxq "uupd-indicator-$release_tag/uupd-indicator@projectbluefin.io/extension.ts" "$release_dir/source-files"
+grep -Fxq "uupd-indicator-$release_tag/LICENSE" "$release_dir/source-files"
+grep -Fq 'bash "$HOME/uupd-indicator-update.sh" install --tag '"$release_tag" "$release_dir/assets/RELEASE-NOTES.md"
+grep -Fq "releases/download/$release_tag/uupd-indicator-update.sh" "$release_dir/assets/RELEASE-NOTES.md"
 echo "==> All CI checks passed"

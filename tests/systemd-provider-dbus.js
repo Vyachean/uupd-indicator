@@ -17,6 +17,13 @@ const TIMER_INTERFACE = "org.freedesktop.systemd1.Timer";
 
 const INTERFACE_XML = `
 <node>
+  <interface name="org.freedesktop.systemd1.Manager">
+    <method name="Subscribe"/>
+    <method name="GetUnitFileState"><arg type="s" direction="in"/><arg type="s" direction="out"/></method>
+    <signal name="UnitFilesChanged"/>
+    <signal name="UnitNew"><arg type="s"/><arg type="o"/></signal>
+    <signal name="UnitRemoved"><arg type="s"/><arg type="o"/></signal>
+  </interface>
   <interface name="${UNIT_INTERFACE}">
     <property name="LoadState" type="s" access="read"/>
     <property name="UnitFileState" type="s" access="read"/>
@@ -24,6 +31,7 @@ const INTERFACE_XML = `
     <property name="SubState" type="s" access="read"/>
     <property name="ActiveEnterTimestamp" type="t" access="read"/>
     <property name="InactiveEnterTimestamp" type="t" access="read"/>
+    <property name="InactiveExitTimestampMonotonic" type="t" access="read"/>
   </interface>
   <interface name="${SERVICE_INTERFACE}">
     <property name="Result" type="s" access="read"/>
@@ -42,6 +50,7 @@ const PROPERTY_TYPES = {
   SubState: "s",
   ActiveEnterTimestamp: "t",
   InactiveEnterTimestamp: "t",
+  InactiveExitTimestampMonotonic: "t",
   Result: "s",
   ExecMainStatus: "i",
   NextElapseUSecRealtime: "t",
@@ -109,6 +118,7 @@ const timerUnitProperties = new Map([
   ["SubState", "waiting"],
   ["ActiveEnterTimestamp", 1_000_000n],
   ["InactiveEnterTimestamp", 0n],
+  ["InactiveExitTimestampMonotonic", 0n],
 ]);
 const timerProperties = new Map([
   ["NextElapseUSecRealtime", 2_000_000n],
@@ -121,6 +131,7 @@ const serviceUnitProperties = new Map([
   ["SubState", "dead"],
   ["ActiveEnterTimestamp", 1_500_000n],
   ["InactiveEnterTimestamp", 500_000n],
+  ["InactiveExitTimestampMonotonic", 0n],
 ]);
 const serviceProperties = new Map([
   ["Result", "success"],
@@ -142,6 +153,36 @@ const registrationIds = registeredObjects.map(([path, interfaceName, properties]
     null,
   ),
 );
+
+let subscriber = null;
+let missingService = false;
+let failTimerFileRead = false;
+const managerPath = "/org/freedesktop/systemd1";
+const managerIface = "org.freedesktop.systemd1.Manager";
+registrationIds.push(connection.register_object(managerPath,
+  nodeInfo.lookup_interface(managerIface),
+  (_conn, sender, _path, _iface, method, args, invocation) => {
+    if (method === "Subscribe") {
+      subscriber = sender;
+      invocation.return_value(new GLib.Variant("()", []));
+    } else if (method === "GetUnitFileState") {
+      const unit = args.get_child_value(0).get_string()[0];
+      if (unit === "uupd.timer" && failTimerFileRead) {
+        failTimerFileRead = false;
+        invocation.return_dbus_error("org.freedesktop.DBus.Error.AccessDenied", "transient test error");
+      } else if (unit === "uupd.service" && missingService)
+        invocation.return_dbus_error("org.freedesktop.DBus.Error.FileNotFound", "missing unit");
+      else
+        invocation.return_value(new GLib.Variant("(s)", [unit === "uupd.timer" ? timerUnitProperties.get("UnitFileState") : "static"]));
+    } else {
+      invocation.return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", method);
+    }
+  }, null, null));
+function changeFileState(value) {
+  timerUnitProperties.set("UnitFileState", value);
+  assert(subscriber, "Manager.Subscribe must precede file signals");
+  connection.emit_signal(null, managerPath, managerIface, "UnitFilesChanged", new GLib.Variant("()", []));
+}
 
 try {
   const nameReply = connection.call_sync(
@@ -186,9 +227,10 @@ try {
       "Enabled waiting timer plus successful inactive oneshot service should remain idle/hidden",
     );
 
-    setProperties(connection, TIMER_PATH, UNIT_INTERFACE, timerUnitProperties, {
-      UnitFileState: "disabled",
-    });
+    assert(subscriber && subscriber !== connection.get_unique_name(), "Use a private subscribed connection");
+    failTimerFileRead = true;
+    changeFileState("disabled");
+    await waitFor(() => provider.getState().timerUnitFileState === null, "failed file-state read clears stale value");
     await waitFor(() => {
       const state = provider.getState();
       return state.timerUnitFileState === "disabled" && state.timerEnabled === false;
@@ -198,9 +240,7 @@ try {
       "Disabled UnitFileState should immediately clear the derived enabled flag",
     );
 
-    setProperties(connection, TIMER_PATH, UNIT_INTERFACE, timerUnitProperties, {
-      UnitFileState: "enabled",
-    });
+    changeFileState("enabled");
     await waitFor(() => provider.getState().timerEnabled, "the timer to be re-enabled before the service starts");
 
     setProperties(connection, SERVICE_PATH, UNIT_INTERFACE, serviceUnitProperties, {
@@ -220,12 +260,14 @@ try {
       ActiveState: "activating",
       SubState: "start",
       ActiveEnterTimestamp: 3_000_000n,
+      InactiveExitTimestampMonotonic: 2_900_000n,
     });
     await waitFor(() => {
       const state = provider.getState();
       return state.serviceActiveState === "activating"
         && state.serviceSubState === "start"
         && state.serviceResult === "success"
+        && state.serviceInactiveExitTimestampMonotonic === 2_900_000
         && state.serviceActiveEnterTimestamp === 3_000_000
         && deriveIndicatorState(state).mode === "updating";
     }, "activating/start to pass through the D-Bus adapter as update-in-progress");
@@ -270,11 +312,47 @@ try {
     }, "systemd failure properties to reach the extension state provider and failure logic");
 
     assert(stateChangeCount > beforeChangeCount, "Provider should emit state-changed after D-Bus properties change");
+    // Unit removal without a PropertiesChanged notification must clear stale service status.
+    missingService = true;
+    connection.unregister_object(registrationIds[2]);
+    connection.unregister_object(registrationIds[3]);
+    registrationIds[2] = 0;
+    registrationIds[3] = 0;
+    connection.emit_signal(null, managerPath, managerIface, "UnitRemoved",
+      new GLib.Variant("(so)", ["uupd.service", SERVICE_PATH]));
+    await waitFor(() => provider.getState().serviceActiveState === null
+      && provider.getState().serviceLoadState === "not-found", "removed service clearing its state");
+    assert(deriveIndicatorState(provider.getState(), {visibilityMode: "always"}).mode === "unavailable",
+      "missing service must not be idle");
+    missingService = false;
+    for (const i of [2, 3]) {
+      const [path, iface, props] = registeredObjects[i];
+      registrationIds[i] = connection.register_object(path, nodeInfo.lookup_interface(iface),
+        null, makePropertyGetter(props), null);
+    }
+    connection.emit_signal(null, managerPath, managerIface, "UnitNew",
+      new GLib.Variant("(so)", ["uupd.service", SERVICE_PATH]));
+    await waitFor(() => provider.getState().serviceActiveState === "failed", "unit reappearance");
+
+    // Lose the service name, then reacquire it; the adapter must clear stale
+    // state and establish a new subscription without re-enabling the extension.
+    connection.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus",
+      "org.freedesktop.DBus", "ReleaseName", new GLib.Variant("(s)", [DBUS_NAME]),
+      new GLib.VariantType("(u)"), Gio.DBusCallFlags.NONE, 5000, null);
+    await waitFor(() => provider.getState().serviceActiveState === null
+      && !provider.getState().timerEnabled, "owner loss clearing snapshot");
+    subscriber = null;
+    connection.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus",
+      "org.freedesktop.DBus", "RequestName", new GLib.Variant("(su)", [DBUS_NAME, 0]),
+      new GLib.VariantType("(u)"), Gio.DBusCallFlags.NONE, 5000, null);
+    await waitFor(() => subscriber !== null && provider.getState().serviceActiveState === "failed",
+      "owner reacquisition restoring subscribed snapshot");
     console.info("Systemd adapter D-Bus integration checks passed");
   } finally {
     provider.destroy();
   }
 } finally {
   for (const registrationId of registrationIds)
-    connection.unregister_object(registrationId);
+    if (registrationId)
+      connection.unregister_object(registrationId);
 }

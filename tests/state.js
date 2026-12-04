@@ -41,7 +41,7 @@ assert(
   "derived timerEnabled should remain a fallback when UnitFileState is unavailable",
 );
 assert(deriveIndicatorState(initial).mode === "hidden", "default auto mode should hide an idle indicator");
-assert(deriveIndicatorState(initial, { visibilityMode: "always" }).mode === "idle", "always mode should show idle indicator");
+assert(deriveIndicatorState(initial, { visibilityMode: "always" }).mode === "unknown", "always mode should distinguish missing information");
 
 const enabledTimer = { ...initial, timerUnitFileState: "enabled", serviceActiveState: "active" };
 const updating = deriveIndicatorState(enabledTimer);
@@ -66,3 +66,6 @@ assert(deriveIndicatorState(rebootRequired, { showRebootRequired: false }).mode 
 
 const legacyActiveField = { ...initial, serviceState: "active" };
 assert(deriveIndicatorState({ ...legacyActiveField, timerEnabled: true }).mode === "updating", "legacy serviceState should still be recognized");
+
+assert(deriveIndicatorState({...initial, serviceLoadState: "not-found"}, {visibilityMode: "always"}).mode === "unavailable", "missing unit is unavailable");
+assert(deriveIndicatorState({...initial, serviceActiveState: "inactive", timerUnitFileState: "disabled"}, {visibilityMode: "always"}).mode === "disabled", "disabled timer is not healthy idle");

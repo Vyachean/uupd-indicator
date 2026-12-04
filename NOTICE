@@ -16,3 +16,7 @@ Modified indicator, maintained fork and corresponding TypeScript source/build in
 https://github.com/Vyachean/uupd-indicator
 
 The project names identify compatibility and upstream provenance. This notice does not claim endorsement or permission to use a third-party namespace.
+
+Modified 2026-12-04: GNOME 51 TypeScript port, update-state and lifecycle fixes,
+independent fork identity and standalone release/installer tooling.
+Exact release source revision is identified in release.json.
