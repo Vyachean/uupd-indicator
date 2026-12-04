@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-UUID="uupd-indicator@projectbluefin.io"
+UUID="uupd-indicator@vyachean.github.io"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 STAGED_DIR="$REPO_ROOT/dist/$UUID"
