@@ -5,7 +5,7 @@ import {
   isServiceActiveOrStarting,
   isServiceUpdating,
   isTimerEnabled,
-} from "../dist/uupd-indicator@projectbluefin.io/lib/state.js";
+} from "../dist/uupd-indicator@vyachean.github.io/lib/state.js";
 
 function assert(condition, message) {
   if (!condition)
