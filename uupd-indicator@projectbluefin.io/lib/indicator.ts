@@ -389,7 +389,7 @@ export const UupdIndicator = GObject.registerClass(
       );
 
       this._hintRow.item.visible = true;
-      this._hintRow.label.text = _("Run `just logs` in the repository or check `journalctl -u uupd.service` for details.");
+      this._hintRow.label.text = _("Check `journalctl -u uupd.service` for details.");
       this._dismissItem.visible = true;
     }
 
@@ -466,12 +466,12 @@ export const UupdIndicator = GObject.registerClass(
         this._providerChangedId = null;
       }
 
-      if (this._settingsChangedId && this._settings?.disconnect) {
+      if (this._settingsChangedId && this._settings) {
         this._settings.disconnect(this._settingsChangedId);
         this._settingsChangedId = 0;
       }
 
-      if (this._settingsShowRebootRequiredChangedId && this._settings?.disconnect) {
+      if (this._settingsShowRebootRequiredChangedId && this._settings) {
         this._settings.disconnect(this._settingsShowRebootRequiredChangedId);
         this._settingsShowRebootRequiredChangedId = 0;
       }
