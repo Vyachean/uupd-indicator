@@ -19,7 +19,7 @@ The default `Auto` mode hides the indicator while idle, shows a pulsing icon whi
 gnome-extensions prefs uupd-indicator@projectbluefin.io
 ```
 
-The extension reports only states it can observe. It does not read the journal or claim exact phases, percentages, or package-level progress. Restart-required is derived from a separate, timeout-bounded `bootc status --json` probe, with `rpm-ostree status --json` as a fallback; unknown probe results do not produce a restart prompt.
+The extension reports only states it can observe. It does not read the journal or claim exact phases, percentages, or package-level progress. Restart-required is derived from a separate, timeout-bounded `bootc status --json` probe, with the read-only rpm-ostree system D-Bus `Deployments` property as a fallback; unknown probe results do not produce a restart prompt.
 
 ## Install
 
