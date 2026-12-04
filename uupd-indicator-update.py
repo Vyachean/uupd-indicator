@@ -142,7 +142,7 @@ def release_info(fetch=download):
     for name in (ASSET, MANIFEST):
         matches = [a for a in release.get("assets", []) if a.get("name") == name]
         url = f"https://github.com/{REPO}/releases/download/{tag}/{name}"
-        require(len(matches) == 1 and matches[0].get("browser_download_url") == url,
+        require(len(matches) == 1 and matches[0].get("browser_download_url") in (url, url.replace("@", "%40")),
                 f"Missing or unexpected release asset: {name}")
         urls[name] = url
     manifest = json.loads(fetch(urls[MANIFEST], 64 * 1024))
@@ -262,9 +262,9 @@ def rollback(target, root, get_enabled=enabled, command=run):
     active = get_enabled()
     require(LEGACY not in active, "Disable the legacy UUID and log out/in first")
     was_enabled = UUID in active
-    if was_enabled:
-        command("gnome-extensions", "disable", UUID)
     with tempfile.TemporaryDirectory(prefix="rollback-", dir=root) as tmp:
+        if was_enabled:
+            command("gnome-extensions", "disable", UUID)
         current = Path(tmp) / "current"
         moved = restored = False
         try:
@@ -285,6 +285,13 @@ def rollback(target, root, get_enabled=enabled, command=run):
             raise
 
 
+def uninstall(target, get_enabled=enabled, command=run):
+    if installed_meta(target) is not None:
+        if UUID in get_enabled():
+            command("gnome-extensions", "disable", UUID)
+        shutil.rmtree(target)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("check", "install", "update", "rollback", "uninstall"))
@@ -297,10 +304,7 @@ def main():
     target = data_home() / "gnome-shell/extensions" / UUID
     with locked(root):
         if args.action == "uninstall":
-            if installed_meta(target) is not None:
-                if UUID in enabled():
-                    run("gnome-extensions", "disable", UUID)
-                shutil.rmtree(target)
+            uninstall(target)
             print("Uninstalled this UUID. Settings and rollback files retained.")
             return
         if args.action == "rollback":
