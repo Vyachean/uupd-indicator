@@ -155,16 +155,21 @@ const registrationIds = registeredObjects.map(([path, interfaceName, properties]
 );
 
 let subscriber = null;
+let missingService = false;
 const managerPath = "/org/freedesktop/systemd1";
 const managerIface = "org.freedesktop.systemd1.Manager";
 registrationIds.push(connection.register_object(managerPath,
   nodeInfo.lookup_interface(managerIface),
-  (_conn, sender, _path, _iface, method, _args, invocation) => {
+  (_conn, sender, _path, _iface, method, args, invocation) => {
     if (method === "Subscribe") {
       subscriber = sender;
       invocation.return_value(new GLib.Variant("()", []));
     } else if (method === "GetUnitFileState") {
-      invocation.return_value(new GLib.Variant("(s)", [timerUnitProperties.get("UnitFileState")]));
+      const unit = args.get_child_value(0).get_string()[0];
+      if (unit === "uupd.service" && missingService)
+        invocation.return_dbus_error("org.freedesktop.DBus.Error.FileNotFound", "missing unit");
+      else
+        invocation.return_value(new GLib.Variant("(s)", [unit === "uupd.timer" ? timerUnitProperties.get("UnitFileState") : "static"]));
     } else {
       invocation.return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", method);
     }
@@ -301,6 +306,28 @@ try {
     }, "systemd failure properties to reach the extension state provider and failure logic");
 
     assert(stateChangeCount > beforeChangeCount, "Provider should emit state-changed after D-Bus properties change");
+    // Unit removal without a PropertiesChanged notification must clear stale service status.
+    missingService = true;
+    connection.unregister_object(registrationIds[2]);
+    connection.unregister_object(registrationIds[3]);
+    registrationIds[2] = 0;
+    registrationIds[3] = 0;
+    connection.emit_signal(null, managerPath, managerIface, "UnitRemoved",
+      new GLib.Variant("(so)", ["uupd.service", SERVICE_PATH]));
+    await waitFor(() => provider.getState().serviceActiveState === null
+      && provider.getState().serviceLoadState === "not-found", "removed service clearing its state");
+    assert(deriveIndicatorState(provider.getState(), {visibilityMode: "always"}).mode === "unavailable",
+      "missing service must not be idle");
+    missingService = false;
+    for (const i of [2, 3]) {
+      const [path, iface, props] = registeredObjects[i];
+      registrationIds[i] = connection.register_object(path, nodeInfo.lookup_interface(iface),
+        null, makePropertyGetter(props), null);
+    }
+    connection.emit_signal(null, managerPath, managerIface, "UnitNew",
+      new GLib.Variant("(so)", ["uupd.service", SERVICE_PATH]));
+    await waitFor(() => provider.getState().serviceActiveState === "failed", "unit reappearance");
+
     // Lose the service name, then reacquire it; the adapter must clear stale
     // state and establish a new subscription without re-enabling the extension.
     connection.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus",
@@ -320,5 +347,6 @@ try {
   }
 } finally {
   for (const registrationId of registrationIds)
-    connection.unregister_object(registrationId);
+    if (registrationId)
+      connection.unregister_object(registrationId);
 }
