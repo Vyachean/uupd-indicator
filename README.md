@@ -55,7 +55,7 @@ The default `Auto` mode hides the indicator while idle, shows a pulsing icon whi
 gnome-extensions prefs uupd-indicator@vyachean.github.io
 ```
 
-The extension reports only states it can observe. It does not read the journal or claim exact phases, percentages, or package-level progress. Restart-required is derived from a separate, timeout-bounded `bootc status --json` probe, with the read-only rpm-ostree system D-Bus `Deployments` property as a fallback; unknown probe results do not produce a restart prompt.
+The extension reports only states it can observe. Always mode distinguishes unknown or unavailable uupd data from idle and explicitly disabled automatic updates. An independently confirmed restart requirement can still be displayed. It does not read the journal or claim exact phases, percentages, or package-level progress. Restart-required is derived from a separate, timeout-bounded `bootc status --json` probe, with the read-only rpm-ostree system D-Bus `Deployments` property as a fallback; unknown probe results do not produce a restart prompt.
 
 ## Installation details
 
@@ -82,13 +82,13 @@ These are explicit user commands, not background jobs. Update and rollback requi
 For offline installation, download the extension ZIP and `release.json` or `SHA256SUMS` from the same release, then provide the published SHA-256 to the helper:
 
 ```bash
-bash "$HOME/uupd-indicator-update.sh" install --zip ./uupd-indicator@vyachean.github.io.shell-extension.zip --sha256 YOUR_PUBLISHED_SHA256
+bash "$HOME/uupd-indicator-update.sh" install --zip ./uupd-indicator.shell-extension.zip --sha256 YOUR_PUBLISHED_SHA256
 ```
 
 Replace the placeholder with the actual 64-character checksum. Alternatively, verify the ZIP against the release checksum and use the standard GNOME installer:
 
 ```bash
-gnome-extensions install ./uupd-indicator@vyachean.github.io.shell-extension.zip
+gnome-extensions install ./uupd-indicator.shell-extension.zip
 ```
 
 For an existing installation, use the helper for rollback and enabled-state preservation, or disable the extension and use `gnome-extensions install --force` followed by logout/login and restore the previous enabled state manually. Do not disable GNOME compatibility checks.
