@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-UUID="uupd-indicator@projectbluefin.io"
+UUID="uupd-indicator@vyachean.github.io"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 XDG_DATA_HOME_VALUE="${XDG_DATA_HOME:-$HOME/.local/share}"
@@ -37,7 +37,7 @@ disable_extension_if_possible() {
 
 case "$ACTION" in
   uninstall)
-    [ -d "$REPO_ROOT/$UUID" ] || fail "source repository does not contain $UUID"
+    [ -d "$REPO_ROOT/uupd-indicator@projectbluefin.io" ] || fail "source repository does not contain $UUID"
     disable_extension_if_possible
 
     if [ -d "$TARGET_DIR" ]; then
