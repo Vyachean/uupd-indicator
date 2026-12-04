@@ -1,0 +1,117 @@
+name: Independent release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing vN tag pointing at this main commit
+        type: string
+        required: true
+      host_acceptance:
+        description: Confirm real Bluefin acceptance for this exact revision (#15)
+        type: boolean
+        required: true
+        default: false
+      publish:
+        description: Explicitly approve public release after checks
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: independent-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && inputs.host_acceptance && inputs.publish
+    runs-on: ubuntu-latest
+    container:
+      image: registry.fedoraproject.org/fedora:45
+    steps:
+      - name: Install GNOME and release tooling
+        run: |
+          dnf install -y bash dbus-daemon findutils git glib2 gjs gnome-shell grep gzip nodejs npm python3 tar
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify release tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -eu
+          printf '%s\n' "$TAG" | grep -Ex 'v[1-9][0-9]*'
+          test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Required tests
+        run: |
+          npm ci
+          ./scripts/ci-static.sh
+      - name: Packaged GNOME runtime checks
+        run: |
+          if [ -d /run/systemd/seats ]; then rmdir /run/systemd/seats || true; fi
+          for test in smoke-extension.js prefs-smoke.js lifecycle-smoke.js; do
+            SMOKE_ARCHIVE="$PWD/build-artifacts/uupd-indicator@vyachean.github.io.shell-extension.zip" \
+              SMOKE_TEST_SCRIPT="tests/$test" ./scripts/run-smoke-test.sh
+          done
+      - name: Assemble release assets
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -eu
+          python3 scripts/prepare-release.py "$TAG" "$GITHUB_SHA" \
+            build-artifacts/uupd-indicator@vyachean.github.io.shell-extension.zip release-assets
+          git archive --format=tar.gz --prefix="uupd-indicator-$TAG/" \
+            --output="release-assets/uupd-indicator-$TAG-source.tar.gz" "$GITHUB_SHA"
+          cp CHANGELOG.md release-assets/CHANGELOG.md
+          cp LICENSE NOTICE release-assets/
+          cd release-assets
+          sha256sum ./* > ../SHA256SUMS
+          mv ../SHA256SUMS .
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: independent-release-assets
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: independent-release-assets
+          path: release-assets
+      - name: Verify assets and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          cd release-assets
+          sha256sum -c SHA256SUMS
+          # Fail closed on existing releases and non-monotonic version numbers.
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" --slurp > ../existing-releases.json
+          python3 - "$TAG" <<'PY'
+          import json, re, sys
+          tag = sys.argv[1]
+          version = int(tag[1:])
+          for page in json.load(open("../existing-releases.json")):
+              for release in page:
+                  old = release["tag_name"]
+                  if old == tag:
+                      raise SystemExit("Release already exists; no overwrite")
+                  if not release["draft"] and not release["prerelease"] and re.fullmatch(r"v[1-9][0-9]*", old) and int(old[1:]) >= version:
+                      raise SystemExit("Release version must increase")
+          PY
+          # Upload every verified asset to a draft first, then make it public.
+          gh release create "$TAG" ./* --verify-tag --draft --title "$TAG" --notes-file CHANGELOG.md
+          gh release edit "$TAG" --draft=false --latest
