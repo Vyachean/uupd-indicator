@@ -24,7 +24,15 @@ cleanup() {
     wait "$system_bus_pid" 2>/dev/null || true
   fi
   if [ -n "$runtime_dir" ] && [ -d "$runtime_dir" ]; then
-    rm -rf "$runtime_dir"
+    # Session services may still be exiting after dbus-run-session returns.
+    # Retry removal of the disposable directory, without masking the test status.
+    for _attempt in {1..5}; do
+      if rm -rf -- "$runtime_dir" 2>/dev/null; then
+        return 0
+      fi
+      sleep 0.2
+    done
+    rm -rf -- "$runtime_dir"
   fi
 }
 
