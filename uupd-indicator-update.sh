@@ -14,12 +14,13 @@ schema=org.gnome.shell.extensions.uupd-indicator
 schema_file="schemas/$schema.gschema.xml"
 limit=16777216
 die() { printf 'uupd-indicator: %s\n' "$*" >&2; exit 1; }
-usage() { echo "Usage: bash $0 {install|check|update|rollback|uninstall} [--zip FILE --sha256 HASH]"; }
+usage() { echo "Usage: bash $0 {install|check|update|rollback|uninstall} [--zip FILE --sha256 HASH] [--reinstall]"; }
 [[ $# -gt 0 ]] || { usage; exit 1; }
 action=$1; shift
 case "$action" in -h|--help) usage; exit 0;; install|check|update|rollback|uninstall) ;; *) die "Unknown action";; esac
-local_zip= expected=
+local_zip= expected= reinstall=0
 while (($#)); do
+  if [[ "$1" == --reinstall ]]; then reinstall=1; shift; continue; fi
   [[ $# -ge 2 ]] || die "Missing option value"
   case "$1" in --zip) local_zip=$2;; --sha256) expected=$2;; *) die "Unknown option: $1";; esac
   shift 2
@@ -27,6 +28,7 @@ done
 if [[ -n "$local_zip" || -n "$expected" ]]; then
   [[ -n "$local_zip" && "$expected" =~ ^[[:xdigit:]]{64}$ && "$action" =~ ^(install|update)$ ]] || die "Use --zip and --sha256 together for install/update"
 fi
+if ((reinstall)); then [[ "$action" =~ ^(install|update)$ ]] || die "--reinstall is only for install/update"; fi
 for tool in jq flock gnome-extensions gnome-shell; do
   command -v "$tool" >/dev/null || die "Required command missing: $tool"
 done
@@ -133,7 +135,7 @@ if [[ "$action" != rollback ]]; then
       exit 0
     fi
     ((version >= current)) || die "Downgrade refused"
-    if ((version == current)); then echo "Already installed"; exit 0; fi
+    if ((version == current && !reinstall)); then echo "Already installed"; exit 0; fi
     expected=$(jq -r .sha256 "$tmp/manifest.json")
     fetch "$base/$asset" "$tmp/archive.zip" "$limit"
   else
@@ -176,7 +178,7 @@ if [[ "$action" != rollback ]]; then
     [[ $(jq -cS "$fields" "$staged/metadata.json") == "$(jq -cS "$fields" "$tmp/manifest.json")" ]] || die "Manifest and archive disagree"
   fi
   ((version >= current)) || die "Downgrade refused; use rollback"
-  if ((version == current)); then echo "Already installed"; exit 0; fi
+  if ((version == current && !reinstall)); then echo "Already installed"; exit 0; fi
   glib-compile-schemas --strict "$staged/schemas"
 else
   ((current)) || die "Not installed"
@@ -204,7 +206,10 @@ recover() {
       if [[ "$action" == rollback ]]; then mv -T -- "$target" "$backup" || failed=1
       else rm -rf -- "$target" || failed=1; fi
     fi
-    if ((moved)); then mv -T -- "$old" "$target" || failed=1; fi
+    if ((moved)); then
+      if [[ -d "$old" ]]; then mv -T -- "$old" "$target" || failed=1
+      else echo "Previous installation not found at $old" >&2; failed=1; fi
+    fi
     if ((rotated)); then mv -T -- "$prior" "$backup" || failed=1; fi
     if ((disabled)); then gnome-extensions enable "$uuid" || failed=1; fi
     if ((failed)); then echo "Recovery incomplete; preserved $tmp" >&2; exit "$result"; fi
@@ -221,6 +226,8 @@ if ((moved)); then
   if [[ -e "$backup" ]]; then mv -T -- "$backup" "$prior"; rotated=1; fi
   mv -T -- "$old" "$backup"
 fi
+# Commit the transaction before reporting success. No recovery handler runs
+# after the previous tree has been rotated into its permanent backup location.
 trap cleanup EXIT
 echo "Done. Log out and back in to load the new code."
 if ((!current)); then echo "Then enable: gnome-extensions enable $uuid"; fi
