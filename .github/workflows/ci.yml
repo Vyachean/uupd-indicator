@@ -18,15 +18,15 @@ jobs:
     container:
       image: registry.fedoraproject.org/fedora:45
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
       - name: Install GNOME 51 and build tooling
         run: |
           dnf install -y \
             bash \
             dbus-daemon \
             findutils \
+            git \
+            gzip \
+            gawk \
             glib2 \
             gjs \
             gnome-shell \
@@ -39,6 +39,11 @@ jobs:
             python3 \
             tar
 
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
       - name: Install pinned JavaScript tooling
         run: npm ci
 
@@ -46,7 +51,7 @@ jobs:
         run: ./scripts/ci-static.sh
 
       - name: Upload installable GNOME extension archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: uupd-indicator-gnome51-shell-extension
           path: build-artifacts/uupd-indicator@vyachean.github.io.shell-extension.zip
