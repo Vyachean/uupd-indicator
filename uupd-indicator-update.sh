@@ -18,7 +18,7 @@ usage() { echo "Usage: bash $0 {install|check|update|rollback|uninstall|recover}
 [[ $# -gt 0 ]] || { usage; exit 1; }
 action=$1; shift
 case "$action" in -h|--help) usage; exit 0;; install|check|update|rollback|uninstall|recover) ;; *) die "Unknown action";; esac
-local_zip= expected= requested_tag= reinstall=0
+local_zip='' expected='' requested_tag='' reinstall=0
 while (($#)); do
   if [[ "$1" == --reinstall ]]; then reinstall=1; shift; continue; fi
   [[ $# -ge 2 ]] || die "Missing option value"
