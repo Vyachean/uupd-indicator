@@ -6,7 +6,7 @@ export function formatTimestamp(usec: number | null): string | null {
 
   try {
     return GLib.DateTime.new_from_unix_local(Math.floor(usec / 1_000_000))
-      ?.format("%Y-%m-%d %H:%M:%S") ?? null;
+      .format("%Y-%m-%d %H:%M:%S");
   } catch {
     return null;
   }

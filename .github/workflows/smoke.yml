@@ -47,20 +47,22 @@ jobs:
       - name: Install pinned JavaScript tooling
         run: npm ci
 
-      - name: Prepare disposable hosted smoke environment
+      - name: Apply GNOME test-tool container workaround
         run: |
           if [ -d /run/systemd/seats ]; then rmdir /run/systemd/seats || true; fi
-          runtime_dir="$(mktemp -d)"
-          chmod 700 "$runtime_dir"
-          echo "XDG_RUNTIME_DIR=$runtime_dir" >> "$GITHUB_ENV"
-          echo "DBUS_SYSTEM_BUS_ADDRESS=$(dbus-daemon --session --fork --print-address)" >> "$GITHUB_ENV"
 
       - name: Run packaged extension smoke test
         run: ./scripts/run-smoke-test.sh
 
+      - name: Run separate GTK and Adwaita preferences smoke test
+        run: |
+          SMOKE_ARCHIVE="$PWD/build-artifacts/uupd-indicator@projectbluefin.io.shell-extension.zip" \
+            SMOKE_TEST_SCRIPT=tests/prefs-smoke.js \
+            ./scripts/run-smoke-test.sh
+
       - name: Explain hosted container coverage
         if: always()
         run: |
-          echo "This is a GNOME 51 container probe using fake provider state."
+          echo "This is a GNOME 51 container probe using test-controlled provider snapshots."
           echo "It does not provide real systemd/logind/host-session integration or run uupd.service."
           echo "A logged-in GNOME 51 host check remains required for runtime acceptance."

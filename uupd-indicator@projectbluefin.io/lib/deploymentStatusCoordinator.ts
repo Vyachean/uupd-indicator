@@ -33,6 +33,10 @@ export function createDeploymentStatusCoordinator(
   let prevServiceUpdating = false;
   let activeCancellable: Cancellable | null = null;
 
+  function isCurrentCheck(cancellable: Cancellable): boolean {
+    return !destroyed && activeCancellable === cancellable;
+  }
+
   async function check(): Promise<void> {
     if (destroyed)
       return;
@@ -44,13 +48,13 @@ export function createDeploymentStatusCoordinator(
       return;
 
     checking = true;
-    const cancellable = new Gio.Cancellable() as Cancellable;
+    const cancellable = new Gio.Cancellable();
     activeCancellable?.cancel();
     activeCancellable = cancellable;
 
     try {
       const result = await checkDeploymentStatus(cancellable);
-      if (!destroyed && activeCancellable === cancellable && getShowRebootRequired(settings))
+      if (isCurrentCheck(cancellable) && getShowRebootRequired(settings))
         provider.updateDeploymentStatus(result);
     } catch (error: unknown) {
       if (!cancellable.is_cancelled())

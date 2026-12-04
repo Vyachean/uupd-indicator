@@ -7,7 +7,6 @@ import { createInitialState, isTimerEnabled, type ExtensionState } from "./state
 const DBUS_NAME = "org.freedesktop.systemd1";
 const DBUS_SERVICE_PATH = "/org/freedesktop/systemd1/unit/uupd_2eservice";
 const DBUS_TIMER_PATH = "/org/freedesktop/systemd1/unit/uupd_2etimer";
-const DEBUG = false;
 
 export interface DeploymentUpdate {
   status: ExtensionState["deploymentStatus"];
@@ -32,17 +31,10 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function debug(message: string): void {
-  if (DEBUG)
-    console.debug(`[uupd-indicator] ${message}`);
-}
-
 function unpackMaybeVariant(value: unknown): unknown {
-  if (typeof value === "object" && value !== null && "deep_unpack" in value) {
-    const variant = value as { deep_unpack: () => unknown };
-    return variant.deep_unpack();
-  }
-  return value;
+  if (!(value instanceof GLib.Variant))
+    return value;
+  return value.deep_unpack();
 }
 
 function normalizeOptionalString(value: unknown): string | null {
@@ -102,7 +94,7 @@ const StateProvider = GObject.registerClass(
     updateDeploymentStatus({ status, source, checkedAt }: DeploymentUpdate): void {
       this._setState({
         ...this._state,
-        deploymentStatus: status ?? "unknown",
+        deploymentStatus: status,
         deploymentStatusSource: source ?? null,
         deploymentStatusCheckedAt: checkedAt ?? null,
       });
@@ -192,11 +184,8 @@ export const SystemdUupdStateProvider = GObject.registerClass(
     }
 
     private _isCancelledError(error: unknown): boolean {
-      if (typeof error !== "object" || error === null || !("matches" in error))
-        return false;
-      const gerror = error as { matches?: (domain: number, code: number) => boolean };
-      return typeof gerror.matches === "function"
-        && gerror.matches(Gio.io_error_quark(), Gio.IOErrorEnum.CANCELLED);
+      return error instanceof GLib.Error
+        && error.matches(Gio.io_error_quark(), Gio.IOErrorEnum.CANCELLED);
     }
 
     private _getStringProperty(proxy: Gio.DBusProxy | null, propertyName: string): string | null {
@@ -227,15 +216,6 @@ export const SystemdUupdStateProvider = GObject.registerClass(
       };
       nextState.timerEnabled = isTimerEnabled({ ...this.getState(), ...nextState });
       nextState.serviceState = nextState.serviceActiveState ?? null;
-      debug(`Provider refresh: ${JSON.stringify(nextState)}`);
-      this._setState({ ...this.getState(), ...nextState });
-    }
-  }
-);
-
-export const FakeUupdStateProvider = GObject.registerClass(
-  class FakeUupdStateProvider extends StateProvider {
-    setState(nextState: Partial<ExtensionState>): void {
       this._setState({ ...this.getState(), ...nextState });
     }
   }

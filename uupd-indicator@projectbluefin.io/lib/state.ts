@@ -80,7 +80,7 @@ export function createInitialState(): ExtensionState {
 export function isTimerEnabled(state: ExtensionState): boolean {
   return state.timerUnitFileState === "enabled"
     || state.timerUnitFileState === "enabled-runtime"
-    || state.timerEnabled === true;
+    || state.timerEnabled;
 }
 
 export { isServiceUpdating, isServiceFailed };
@@ -95,6 +95,8 @@ function getServiceStateIconName(mode: IndicatorMode): string {
     return "folder-download-symbolic";
   case "idle":
   case "hidden":
+    return "view-refresh-symbolic";
+  default:
     return "view-refresh-symbolic";
   }
 }

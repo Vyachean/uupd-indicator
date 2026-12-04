@@ -30,6 +30,7 @@ export default class UupdIndicatorPreferences extends ExtensionPreferences {
         subtitle: _("Keep the indicator visible in the top bar"),
       },
     ];
+    const defaultVisibilityOption = visibilityOptions[0]!;
     const page = new Adw.PreferencesPage({
       title: _("General"),
       icon_name: "preferences-system-symbolic",
@@ -43,7 +44,7 @@ export default class UupdIndicatorPreferences extends ExtensionPreferences {
     });
 
     const syncVisibilityRow = (comboRow: Adw.ComboRow): void => {
-      const option = visibilityOptions[comboRow.selected] ?? visibilityOptions[0];
+      const option = visibilityOptions[comboRow.selected] ?? defaultVisibilityOption;
 
       comboRow.subtitle = option.subtitle;
       settings.setVisibilityMode(option.id);
@@ -85,11 +86,17 @@ export default class UupdIndicatorPreferences extends ExtensionPreferences {
     group.add(rebootRow);
     page.add(group);
     window.add(page);
-    window.connect("destroy", () => {
+    let cleanedUp = false;
+    const cleanup = (): void => {
+      if (cleanedUp)
+        return;
+      cleanedUp = true;
       if (rebootSettingsChangedId)
-        settings.disconnect?.(rebootSettingsChangedId);
+        settings.disconnect(rebootSettingsChangedId);
 
-      settings.destroy?.();
-    });
+      settings.destroy();
+    };
+    window.connect("close-request", cleanup);
+    window.connect("destroy", cleanup);
   }
 }

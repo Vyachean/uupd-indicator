@@ -77,7 +77,11 @@ npm run lint
 just package
 ```
 
-The command groups prove different things: TypeScript checks and lint/build are static checks; the packaged-extension smoke test exercises a test Shell with fake state; only a logged-in Bluefin GNOME Shell 51 session can establish host integration. **Real Bluefin GNOME Shell 51 verification is pending and unverified** until host evidence is recorded. See [GNOME 51 verification](docs/gnome51-verification.md) for the acceptance procedure and limits of each check.
+`npm run lint` runs Oxlint with type-aware TypeScript rules enabled through `oxlint-tsgolint`; `npm run typecheck` separately runs the TypeScript compiler.
+
+The packaged-extension smoke tests run under `gnome-shell-test-tool` with isolated XDG directories and private D-Bus buses. The main smoke supplies controlled provider snapshots and checks startup/registration, `Auto`/`Always` state priority, popup rows, dismissal, animation behavior against Shell animation and reduced-motion settings, and cleanup after disable/re-enable. A separate preferences smoke asks GNOME Shell to open the GTK/Adwaita preferences window, checks that it appears with the expected title, and closes it. These tests do not query real systemd units or verify real host settings persistence or preferences interaction. Check CI for results for the current revision; the container tests are diagnostic coverage only. **Real Bluefin GNOME Shell 51 verification remains pending and unverified** until evidence from a real host session is recorded. See [GNOME 51 verification](docs/gnome51-verification.md) for the acceptance procedure and limits of each check.
+
+For porting and review guidance, see the [GNOME Shell 51 extension upgrade guide](https://gjs.guide/extensions/upgrading/gnome-shell-51.html), [EGO review guidelines](https://gjs.guide/extensions/review-guidelines/review-guidelines.html), and [GNOME extension best practices](https://gjs.guide/extensions/review-guidelines/best-practices.html). These are review references; this extension has not received an EGO review or approval.
 
 Useful helpers:
 

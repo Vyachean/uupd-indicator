@@ -48,6 +48,7 @@ function createValueRow() {
     can_focus: false,
   });
   const box = new St.BoxLayout({
+    orientation: Clutter.Orientation.HORIZONTAL,
     x_expand: true,
     y_align: Clutter.ActorAlign.CENTER,
   });
@@ -85,6 +86,21 @@ function createTextRow() {
   return { item, label };
 }
 
+type ValueRow = ReturnType<typeof createValueRow>;
+type PopupRows = {
+  state: ValueRow;
+  status: ValueRow;
+  elapsed: ValueRow;
+  automaticUpdates: ValueRow;
+  nextCheck: ValueRow;
+  lastTrigger: ValueRow;
+  serviceResult: ValueRow;
+  exitStatus: ValueRow;
+  lastRun: ValueRow;
+  source: ValueRow;
+  lastChecked: ValueRow;
+};
+
 export const UupdIndicator = GObject.registerClass(
   {
     GTypeName: "UupdIndicator",
@@ -99,11 +115,13 @@ export const UupdIndicator = GObject.registerClass(
     declare private _pulseDirection: number;
     declare private _pulseOpacity: number;
     declare private _iconAnimation: number | null;
+    declare private _shellSettings: St.Settings;
+    declare private _shellSettingsSignalIds: number[];
     declare private _dismissedFailedState: boolean;
     declare private _lastObservedServiceState: string | null;
     declare private _icon: St.Icon;
     declare private _titleItem: PopupMenu.PopupMenuItem;
-    declare private _rows: Record<string, ReturnType<typeof createValueRow>>;
+    declare private _rows: PopupRows;
     declare private _hintRow: ReturnType<typeof createTextRow>;
     declare private _dismissItem: PopupMenu.PopupMenuItem;
 
@@ -125,6 +143,11 @@ export const UupdIndicator = GObject.registerClass(
       this._pulseDirection = -1;
       this._pulseOpacity = 255;
       this._iconAnimation = null;
+      this._shellSettings = St.Settings.get();
+      this._shellSettingsSignalIds = [
+        this._shellSettings.connect("notify::enable-animations", () => this._updateIndicatorState()),
+        this._shellSettings.connect("notify::reduced-motion", () => this._updateIndicatorState()),
+      ];
       this._dismissedFailedState = false;
       this._lastObservedServiceState = null;
 
@@ -139,7 +162,9 @@ export const UupdIndicator = GObject.registerClass(
         can_focus: false,
       });
       this._titleItem.setSensitive(false);
-      const menu = this.menu as PopupMenu.PopupMenu;
+      const menu = this.menu;
+      if (!(menu instanceof PopupMenu.PopupMenu))
+        throw new Error("UupdIndicator requires a popup menu");
       menu.addMenuItem(this._titleItem);
 
       menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
@@ -158,7 +183,7 @@ export const UupdIndicator = GObject.registerClass(
         lastChecked: createValueRow(),
       };
 
-      for (const row of Object.values(this._rows) as Array<ReturnType<typeof createValueRow>>) {
+      for (const row of Object.values(this._rows)) {
         row.item.setSensitive(false);
         menu.addMenuItem(row.item);
       }
@@ -214,7 +239,7 @@ export const UupdIndicator = GObject.registerClass(
     }
 
     _startIconAnimation() {
-      if (this._destroyed || this._iconAnimation)
+      if (this._destroyed || this._iconAnimation || !this._animationsEnabled())
         return;
 
       this._iconAnimation = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 80, () => {
@@ -241,6 +266,11 @@ export const UupdIndicator = GObject.registerClass(
       });
     }
 
+    _animationsEnabled(): boolean {
+      return this._shellSettings.enable_animations
+        && this._shellSettings.reduced_motion !== St.ReducedMotion.REDUCE;
+    }
+
     _stopIconAnimation() {
       if (this._iconAnimation) {
         GLib.source_remove(this._iconAnimation);
@@ -251,7 +281,7 @@ export const UupdIndicator = GObject.registerClass(
         this._icon.opacity = 255;
     }
 
-    _setRowVisible(row: ReturnType<typeof createValueRow>, label: string, value: string | number | null | undefined): void {
+    _setRowVisible(row: ValueRow, label: string, value: string | number | null | undefined): void {
       const visible = value !== null && value !== undefined && value !== "";
       row.label.text = label;
       row.value.text = visible ? String(value) : "";
@@ -401,7 +431,7 @@ export const UupdIndicator = GObject.registerClass(
 
       this.show();
 
-      if (derivedState.pulsing)
+      if (derivedState.pulsing && this._animationsEnabled())
         this._startIconAnimation();
       else
         this._stopIconAnimation();
@@ -425,6 +455,10 @@ export const UupdIndicator = GObject.registerClass(
         this._settings.disconnect(this._settingsShowRebootRequiredChangedId);
         this._settingsShowRebootRequiredChangedId = 0;
       }
+
+      for (const signalId of this._shellSettingsSignalIds)
+        this._shellSettings.disconnect(signalId);
+      this._shellSettingsSignalIds = [];
 
       this._provider = null;
       this._settings = null;

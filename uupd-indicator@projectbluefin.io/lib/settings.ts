@@ -22,7 +22,6 @@ export interface SettingsFacade {
   connect(signal: string, callback: SettingsSignalCallback): number;
   disconnect(id: number): void;
   destroy(): void;
-  raw?: Gio.Settings;
 }
 
 interface GioSettingsLike {
@@ -79,7 +78,7 @@ export function createFallbackSettings(): SettingsFacade {
     },
     getShowRebootRequired: () => showRebootRequired,
     setShowRebootRequired(nextValue) {
-      showRebootRequired = nextValue !== false;
+      showRebootRequired = nextValue;
       emit(`changed::${SHOW_REBOOT_REQUIRED_KEY}`);
     },
     connect(signal, callback) {
@@ -128,7 +127,7 @@ export function createSettingsFacade(settings: GioSettingsLike): SettingsFacade 
     },
     setShowRebootRequired(nextValue) {
       try {
-        settings.set_boolean(SHOW_REBOOT_REQUIRED_KEY, nextValue !== false);
+        settings.set_boolean(SHOW_REBOOT_REQUIRED_KEY, nextValue);
       } catch (error: unknown) {
         logSchemaWarning(`Failed to write ${SHOW_REBOOT_REQUIRED_KEY}: ${errorMessage(error)}`);
       }
@@ -139,7 +138,6 @@ export function createSettingsFacade(settings: GioSettingsLike): SettingsFacade 
         settings.disconnect(id);
     },
     destroy() {},
-    raw: settings as Gio.Settings,
   };
 }
 
@@ -147,7 +145,7 @@ function createSettingsFromLocalSchemaDir(extensionDir: string): Gio.Settings {
   const schemaDir = GLib.build_filenamev([extensionDir, "schemas"]);
   const parent = Gio.SettingsSchemaSource.get_default();
   const source = Gio.SettingsSchemaSource.new_from_directory(schemaDir, parent, false);
-  const schema = source?.lookup(SETTINGS_SCHEMA_ID, true);
+  const schema = source.lookup(SETTINGS_SCHEMA_ID, true);
 
   if (!schema)
     throw new Error(`schema ${SETTINGS_SCHEMA_ID} was not found in ${schemaDir}`);

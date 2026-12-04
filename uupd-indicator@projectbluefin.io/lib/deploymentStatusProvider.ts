@@ -12,33 +12,12 @@ export interface DeploymentCheckResult {
   checkedAt: number;
 }
 
-export interface Cancellable {
-  cancel(): void;
-  connect(callback: () => void): number;
-  disconnect(id: number): void;
-  is_cancelled(): boolean;
-}
+export type Cancellable = Gio.Cancellable;
+type SubprocessLike = InstanceType<typeof Gio.Subprocess>;
 
-interface SubprocessLike {
-  communicate_utf8_async(stdin: null, cancellable: Cancellable): Promise<[string | null, string | null]>;
-  get_successful(): boolean;
-  get_exit_status(): number;
-  force_exit(): void;
-}
-
-interface GLibRuntime {
-  readonly PRIORITY_DEFAULT: number;
-  readonly SOURCE_REMOVE: boolean;
-  timeout_add(priority: number, timeoutMs: number, callback: () => boolean): number;
-  source_remove(id: number): boolean;
-  find_program_in_path(program: string): string | null;
-}
-
-interface GioRuntime {
-  readonly SubprocessFlags: { readonly STDOUT_PIPE: number; readonly STDERR_SILENCE: number };
-  readonly Cancellable: new () => Cancellable;
-  readonly Subprocess: { readonly new: (argv: string[], flags: number) => SubprocessLike };
-}
+type GLibRuntime = Pick<typeof GLib,
+  "PRIORITY_DEFAULT" | "SOURCE_REMOVE" | "timeout_add" | "source_remove" | "find_program_in_path">;
+type GioRuntime = Pick<typeof Gio, "SubprocessFlags" | "Cancellable" | "Subprocess">;
 
 const COMMAND_TIMEOUT_MS = 10_000;
 
@@ -58,8 +37,8 @@ export async function runCommandOutput(
   argv: string[],
   cancellable: Cancellable | null = null,
   {
-    glib = GLib as GLibRuntime,
-    gio = Gio as GioRuntime,
+    glib = GLib,
+    gio = Gio,
     commandTimeoutMs = COMMAND_TIMEOUT_MS,
     subprocessFactory = (subprocessArgv: string[], flags: number): SubprocessLike =>
       gio.Subprocess.new(subprocessArgv, flags),
@@ -95,7 +74,7 @@ export async function runCommandOutput(
     if (!proc.get_successful())
       throw new Error(`${argv[0]} exited with status ${proc.get_exit_status()}`);
 
-    return stdout ?? "";
+    return stdout;
   } catch (error: unknown) {
     if (commandCancellable.is_cancelled())
       proc?.force_exit();
