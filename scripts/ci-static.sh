@@ -54,6 +54,7 @@ OUTPUT_DIR="$REPO_ROOT/build-artifacts" SKIP_BUILD=1 bash scripts/package-extens
 
 echo "==> Test standalone release installer and manifest"
 bash -n uupd-indicator-update.sh
+shellcheck --severity=warning uupd-indicator-update.sh
 if [ "$(id -u)" -eq 0 ]; then
   runuser -u nobody -- python3 tests/independent-distribution.py
 else
