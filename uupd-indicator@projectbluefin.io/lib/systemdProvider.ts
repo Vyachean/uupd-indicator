@@ -106,7 +106,7 @@ const MANAGER_PATH = "/org/freedesktop/systemd1";
 const MANAGER = "org.freedesktop.systemd1.Manager";
 const PROPERTIES = "org.freedesktop.DBus.Properties";
 const CALL_TIMEOUT = 5000;
-const UNITS = ["uupd.service", "uupd.timer"];
+const UNITS = new Set(["uupd.service", "uupd.timer"]);
 
 function call(
   bus: Gio.DBusConnection, path: string, iface: string, method: string,
@@ -130,7 +130,10 @@ function closeBus(bus: Gio.DBusConnection): void {
 function properties(reply: GLib.Variant | null): Record<string, unknown> {
   if (!reply)
     return {};
-  return reply.get_child_value(0).deep_unpack() as Record<string, unknown>;
+  const unpacked: unknown = reply.get_child_value(0).deep_unpack();
+  if (typeof unpacked !== "object" || unpacked === null || Array.isArray(unpacked))
+    return {};
+  return Object.fromEntries(Object.entries(unpacked));
 }
 
 export const SystemdUupdStateProvider = GObject.registerClass(
@@ -193,7 +196,7 @@ export const SystemdUupdStateProvider = GObject.registerClass(
                 Gio.BusNameWatcherFlags.NONE,
                 (_connection, _name, owner) => {
                   this._generation++;
-                  this._owner = owner;
+                  this._owner = typeof owner === "string" ? owner : null;
                   this._subscribed = false;
                   this._refreshing = false;
                   this._pending = false;
@@ -212,7 +215,7 @@ export const SystemdUupdStateProvider = GObject.registerClass(
                   if (signal === "UnitFilesChanged" || (signal === "Reloading" && !parameters.get_child_value(0).get_boolean()))
                     this._refresh();
                   else if (signal === "UnitNew" || signal === "UnitRemoved") {
-                    if (UNITS.includes(parameters.get_child_value(0).get_string()[0]))
+                    if (UNITS.has(parameters.get_child_value(0).get_string()[0]))
                       this._refresh();
                   }
                 }));
