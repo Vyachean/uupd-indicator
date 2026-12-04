@@ -25,4 +25,4 @@ The manual GNOME installer remains available for users who do not need automated
 
 ## Verification
 
-CI exercises the actual packaged archive with temporary user directories, fake GNOME commands, deterministic mocked GitHub responses through the actual Bash helper and local ZIP validation. Container smoke tests do not replace real-host testing. The release workflow itself has not yet published a release; the first stable publication remains a maintainer decision.
+CI also assembles the full release asset set with the same script as the publishing workflow, checks every checksum, and verifies source archive and quick-start content without publication. CI exercises the actual packaged archive with temporary user directories, fake GNOME commands, deterministic mocked GitHub responses through the actual Bash helper and local ZIP validation. Container smoke tests do not replace real-host testing. The release workflow itself has not yet published a release; the first stable publication remains a maintainer decision.
