@@ -19,7 +19,7 @@ import { createDeploymentStatusCoordinator } from "./lib/deploymentStatusCoordin
 export default class UupdIndicatorExtension extends Extension {
   private _settings: SettingsFacade | null = null;
   private _provider: StateProviderLike | null = null;
-  private _deploymentCoordinator: { destroy(): void } | null = null;
+  private _deploymentCoordinator: { destroy(): void; refresh(): void } | null = null;
   private _indicator: InstanceType<typeof UupdIndicator> | null = null;
 
   override enable(): void {
@@ -29,6 +29,7 @@ export default class UupdIndicatorExtension extends Extension {
       this._provider = provider;
       this._deploymentCoordinator = createDeploymentStatusCoordinator(provider, this._settings);
       this._indicator = new UupdIndicator(0.0, "Uupd Activity Indicator");
+      this._indicator.setDeploymentRefresh(() => this._deploymentCoordinator?.refresh());
       this._indicator.setSettings(this._settings);
       this._indicator.setProvider(provider);
       Main.panel.addToStatusArea(this.uuid, this._indicator);
