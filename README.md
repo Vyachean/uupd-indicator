@@ -1,4 +1,4 @@
-# Universal Blue Update Indicator
+# Uupd Activity Indicator
 
 `uupd-indicator` is a passive GNOME Shell extension for systems using Universal Blue Update. **Bluefin with GNOME Shell 51** is the primary development and acceptance target. Other GNOME 51 systems with equivalent uupd integration are candidates; real-host verification is still pending. It reflects the existing `uupd.service` and `uupd.timer` state in the top bar; it does not manage updates, start updates, or block them.
 
@@ -16,7 +16,7 @@ Bluefin performs routine updates quietly in the background. The indicator gives 
 The default `Auto` mode hides the indicator while idle, shows a pulsing icon while automatic updates run, shows a warning when the last run failed, and can show a restart-required icon when a staged deployment requires reboot. `Always` mode keeps a neutral idle icon visible when no higher-priority state applies. Preferences are available from the GNOME Extensions app or with:
 
 ```bash
-gnome-extensions prefs uupd-indicator@projectbluefin.io
+gnome-extensions prefs uupd-indicator@vyachean.github.io
 ```
 
 The extension reports only states it can observe. It does not read the journal or claim exact phases, percentages, or package-level progress. Restart-required is derived from a separate, timeout-bounded `bootc status --json` probe, with the read-only rpm-ostree system D-Bus `Deployments` property as a fallback; unknown probe results do not produce a restart prompt.
@@ -32,7 +32,17 @@ npm ci
 just install
 ```
 
-`just install` builds the strict TypeScript sources and installs the generated extension from `dist/uupd-indicator@projectbluefin.io`, then compiles its GSettings schema and enables it. If GNOME Shell does not load it immediately, log out and back in.
+`just install` builds the strict TypeScript sources and installs the generated extension from `dist/uupd-indicator@vyachean.github.io`, then compiles its GSettings schema and enables it. If GNOME Shell does not load it immediately, log out and back in.
+
+## Migration from the original UUID
+
+The independent fork now uses `uupd-indicator@vyachean.github.io`. The previous UUID `uupd-indicator@projectbluefin.io` belongs to the original project namespace and cannot be upgraded in place. In an existing GNOME session, disable the old extension first:
+
+```bash
+gnome-extensions disable uupd-indicator@projectbluefin.io
+```
+
+Log out and back in before installing or enabling the new UUID (GNOME may keep the old JavaScript/GObject types loaded until logout). Install using the source or verified ZIP workflow below. The GSettings schema ID and path remain unchanged, so existing saved preferences are retained. Verify that the new extension works before optionally uninstalling the old user extension with `gnome-extensions uninstall uupd-indicator@projectbluefin.io`. Do not enable both copies. To roll back, disable the new extension, log out and back in, then re-enable the old copy if still installed. This is a one-time manual migration; subsequent updates use the new UUID.
 
 ## Update
 
@@ -47,7 +57,7 @@ just update
 
 ## Install a verified CI build
 
-The required CI workflow uploads an artifact named `uupd-indicator-gnome51-shell-extension`. The downloaded GitHub artifact is an **outer ZIP wrapper**; inside it is the actual GNOME extension archive, `uupd-indicator@projectbluefin.io.shell-extension.zip`, uploaded from `build-artifacts/`. GNOME's installer needs the inner `*.shell-extension.zip`, which has `metadata.json` at its root. Extract the outer wrapper, then pass the inner archive to `gnome-extensions`. Do not extract the inner extension archive. This route needs no Node.js, npm, or source checkout on the Bluefin host.
+The required CI workflow uploads an artifact named `uupd-indicator-gnome51-shell-extension`. The downloaded GitHub artifact is an **outer ZIP wrapper**; inside it is the actual GNOME extension archive, `uupd-indicator@vyachean.github.io.shell-extension.zip`, uploaded from `build-artifacts/`. GNOME's installer needs the inner `*.shell-extension.zip`, which has `metadata.json` at its root. Extract the outer wrapper, then pass the inner archive to `gnome-extensions`. Do not extract the inner extension archive. This route needs no Node.js, npm, or source checkout on the Bluefin host.
 
 When downloading from the browser, extract the downloaded artifact ZIP into a folder with your file manager's Extract action or with `unzip`:
 
@@ -68,24 +78,24 @@ gh run download "$RUN_ID" \
 First install:
 
 ```bash
-gnome-extensions install ./uupd-ci/uupd-indicator@projectbluefin.io.shell-extension.zip
-gnome-extensions enable uupd-indicator@projectbluefin.io
+gnome-extensions install ./uupd-ci/uupd-indicator@vyachean.github.io.shell-extension.zip
+gnome-extensions enable uupd-indicator@vyachean.github.io
 ```
 
 Update an existing install from a newer verified archive:
 
 ```bash
-gnome-extensions install --force ./uupd-ci/uupd-indicator@projectbluefin.io.shell-extension.zip
-gnome-extensions enable uupd-indicator@projectbluefin.io
+gnome-extensions install --force ./uupd-ci/uupd-indicator@vyachean.github.io.shell-extension.zip
+gnome-extensions enable uupd-indicator@vyachean.github.io
 ```
 
 If GNOME Shell does not load the installed files immediately, log out and back in. CI archive verification covers the package structure; the Bluefin GNOME Shell 51 host check remains pending until a real host acceptance run is recorded.
 
-If `gnome-extensions install` reports that `metadata.json` is missing, the outer GitHub artifact ZIP was passed to it. Extract that wrapper and install the inner `uupd-indicator@projectbluefin.io.shell-extension.zip` shown above.
+If `gnome-extensions install` reports that `metadata.json` is missing, the outer GitHub artifact ZIP was passed to it. Extract that wrapper and install the inner `uupd-indicator@vyachean.github.io.shell-extension.zip` shown above.
 
 ## Development and verification
 
-The extension is written in strict TypeScript and built for GNOME's GJS runtime. The build emits JavaScript into `dist/uupd-indicator@projectbluefin.io`; that generated tree is what packaging and installation use. The extension coordinates systemd state, deployment status, settings, and indicator presentation through separate providers and state/formatting helpers.
+The extension is written in strict TypeScript and built for GNOME's GJS runtime. The build emits JavaScript into `dist/uupd-indicator@vyachean.github.io`; that generated tree is what packaging and installation use. The extension coordinates systemd state, deployment status, settings, and indicator presentation through separate providers and state/formatting helpers.
 
 ```bash
 npm ci
