@@ -1,3 +1,4 @@
+import type Gio from "gi://Gio";
 import St from "gi://St";
 import GObject from "gi://GObject";
 import GLib from "gi://GLib";
@@ -23,7 +24,6 @@ import {
   type DerivedIndicatorState,
   type IndicatorStateStore,
 } from "./state.js";
-import type { SettingsFacade } from "./settings.js";
 
 function formatServiceStateLabel(activeState: string | null, subState: string | null): string {
   if (!activeState)
@@ -108,7 +108,7 @@ export const UupdIndicator = GObject.registerClass(
     declare private _destroyed: boolean;
     declare private _store: IndicatorStateStore | null;
     declare private _unsubscribeState: (() => void) | null;
-    declare private _settings: SettingsFacade | null;
+    declare private _settings: Gio.Settings | null;
     declare private _settingsChangedId: number;
     declare private _settingsShowRebootRequiredChangedId: number;
     declare private _dismissItemActivateId: number;
@@ -247,7 +247,7 @@ export const UupdIndicator = GObject.registerClass(
       }
     }
 
-    setSettings(settings: SettingsFacade): void {
+    setSettings(settings: Gio.Settings): void {
       if (this._settingsChangedId)
         this._settings?.disconnect(this._settingsChangedId);
       if (this._settingsShowRebootRequiredChangedId)
@@ -311,7 +311,7 @@ export const UupdIndicator = GObject.registerClass(
       if (!this._destroyed) {
         this._icon.remove_all_transitions();
         this._icon.opacity = 255;
-          this._pulseDirection = -1;
+        this._pulseDirection = -1;
       }
     }
 
