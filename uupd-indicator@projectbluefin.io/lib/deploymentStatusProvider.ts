@@ -91,7 +91,7 @@ export async function runCommandOutput(
           if (!success || typeof output !== "string")
             reject(new Error(`${argv[0]} did not return status output`));
           else
-            resolve({ stdout: output, stderr: errorOutput ?? "" });
+            resolve({ stdout: output, stderr: (errorOutput as string | null) ?? "" });
         } catch (error: unknown) {
           reject(error);
         }
