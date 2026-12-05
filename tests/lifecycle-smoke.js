@@ -61,9 +61,10 @@ function* openAndClosePrefs() {
 
 function prepareActivePulse(extension) {
   const provider = extension._provider;
+  const store = extension._state;
   const coordinator = extension._deploymentCoordinator;
   const indicator = extension._indicator;
-  assert(provider && typeof provider._setState === "function", "Provider state seam is unavailable");
+  assert(store && typeof store.setSystemdState === "function", "State store is unavailable");
   assert(coordinator && typeof coordinator.destroy === "function", "Deployment coordinator is unavailable");
   assert(indicator === currentIndicator(), "Extension indicator should match panel status area");
 
@@ -71,9 +72,7 @@ function prepareActivePulse(extension) {
   coordinator.destroy();
   extension._deploymentCoordinator = null;
   provider.destroy();
-  provider._setState({
-    timerEnabled: true,
-    serviceState: "active",
+  store.setSystemdState({
     serviceActiveState: "active",
     timerUnitFileState: "enabled",
   });
@@ -86,13 +85,13 @@ function checkTeardown(extension, provider, indicator) {
   assert(indicator._iconAnimation === null, "Disabled indicator should remove its pulse timeout");
   assert(indicator._elapsedTimer === 0 && indicator._menuSignalId === 0, "Menu elapsed timer and signal must be released");
   assert(indicator._shellSettingsSignalIds.length === 0, "Disabled indicator should disconnect shell settings signals");
-  assert(indicator._providerChangedId === null, "Disabled indicator should disconnect provider signals");
+  assert(indicator._unsubscribeState === null, "Disabled indicator should disconnect provider signals");
   assert(indicator._settingsChangedId === 0 && indicator._settingsShowRebootRequiredChangedId === 0,
     "Disabled indicator should disconnect extension settings signals");
   assert(provider._destroyed, "Disabled provider should be marked destroyed");
   assert(provider._initCancellable === null, "Disabled provider should cancel and release pending proxy initialization");
   assert(provider._signalIds.length === 0 && provider._watchId === 0 && provider._retryId === 0 && provider._bus === null, "Disabled provider should disconnect private bus, signals and retry");
-  assert(extension._provider === null && extension._indicator === null
+  assert(extension._provider === null && extension._state === null && extension._indicator === null
     && extension._deploymentCoordinator === null && extension._settings === null,
   "Extension disable should release its owned provider, coordinator, indicator, and settings");
 }
