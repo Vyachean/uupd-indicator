@@ -69,7 +69,7 @@ jobs:
             test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$GITHUB_SHA"
           fi
           printf '%s\n' "$TAG" | grep -Ex 'v[1-9][0-9]*'
-          test "$TAG" = "v$(jq -r .version uupd-indicator@projectbluefin.io/metadata.json)"
+          test "$TAG" = "v$(jq -r .version src/metadata.json)"
           printf 'tag=%s\n' "$TAG" >> "$GITHUB_OUTPUT"
       - name: Required tests
         run: |

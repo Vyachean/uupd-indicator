@@ -265,12 +265,13 @@ if [[ "$action" != rollback ]]; then
   # Check relative module references in the compiler-emitted JS, without
   # tying the updater to a particular internal module inventory. The build
   # also validates the complete archive before publication.
+  staged_real=$(realpath -m -- "$staged")
   while IFS= read -r -d '' module; do
     imports=$(sed -nE "s/.*[[:space:]]from[[:space:]]*['\"](\\.\\.?\/[^'\"]+)['\"].*/\\1/p; s/^[[:space:]]*import[[:space:]]*['\"](\\.\\.?\/[^'\"]+)['\"].*/\\1/p" "$module")
     while IFS= read -r imported; do
       [[ -n "$imported" ]] || continue
       resolved=$(realpath -m -- "$(dirname "$module")/$imported")
-      [[ "$resolved" == "$staged/"* && -f "$resolved" ]] || die "Missing or unsafe local import: $imported"
+      [[ "$resolved" == "$staged_real/"* && -f "$resolved" ]] || die "Missing or unsafe local import: $imported"
     done <<<"$imports"
   done < <(find "$staged" -type f -name '*.js' -print0)
   meta_ok "$staged/metadata.json" || die "Invalid archive metadata"

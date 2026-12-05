@@ -5,8 +5,7 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const uuid = "uupd-indicator@vyachean.github.io";
-// Retain the historical source-directory name; only the built extension uses the new UUID.
-const source = join(root, "uupd-indicator@projectbluefin.io");
+const source = join(root, "src");
 const dist = join(root, "dist");
 const output = join(dist, uuid);
 
