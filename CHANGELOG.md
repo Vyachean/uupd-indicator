@@ -7,6 +7,7 @@
 - Open extension preferences directly from the indicator menu.
 - Distinguish unknown and failed timer status from healthy idle.
 - Optional GNOME notifications for observed failure and restart events, deduplicated across extension reloads and logins when event identity is available.
+- Explicit stable-release lookup in preferences using the optional curl utility, with a GitHub releases link and no automatic update installation.
 
 ## v3 — Deployment probe fix
 
