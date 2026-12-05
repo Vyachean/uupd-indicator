@@ -1,7 +1,7 @@
 import Gio from "gi://Gio";
 import GLib from "gi://GLib";
 
-import { createSystemdState, type IndicatorStateStore, type SystemdState } from "./state.js";
+import { createSystemdState, type IndicatorStateStore } from "./state.js";
 
 const DBUS_NAME = "org.freedesktop.systemd1";
 const DBUS_SERVICE_PATH = "/org/freedesktop/systemd1/unit/uupd_2eservice";
@@ -35,24 +35,26 @@ const MANAGER_PATH = "/org/freedesktop/systemd1";
 const MANAGER = "org.freedesktop.systemd1.Manager";
 const PROPERTIES = "org.freedesktop.DBus.Properties";
 const CALL_TIMEOUT = 5000;
-const UNITS = new Set(["uupd.service", "uupd.timer"]);
+const TIMER = 1;
+const SERVICE = 2;
+const BOTH = TIMER | SERVICE;
 
 function call(
   bus: Gio.DBusConnection, path: string, iface: string, method: string,
   args: GLib.Variant | null, signature: string, cancellable: Gio.Cancellable,
 ): Promise<GLib.Variant> {
   return new Promise((resolve, reject) => {
-  bus.call(DBUS_NAME, path, iface, method, args, new GLib.VariantType(signature),
-    Gio.DBusCallFlags.NO_AUTO_START, CALL_TIMEOUT, cancellable, (_bus, result) => {
-      try { resolve(bus.call_finish(result)); } catch (error: unknown) { reject(error); }
-    });
+    bus.call(DBUS_NAME, path, iface, method, args, new GLib.VariantType(signature),
+      Gio.DBusCallFlags.NO_AUTO_START, CALL_TIMEOUT, cancellable, (_bus, result) => {
+        try { resolve(bus.call_finish(result)); } catch (error: unknown) { reject(error); }
+      });
   });
 }
 
 function closeBus(bus: Gio.DBusConnection): void {
   // Closing this private connection also removes the manager subscription.
   bus.close(null, (_bus, result) => {
-  try { bus.close_finish(result); } catch { /* already closed */ }
+    try { bus.close_finish(result); } catch { /* already closed */ }
   });
 }
 
@@ -62,10 +64,10 @@ function remoteError(error: unknown): string | null {
 
 function properties(reply: GLib.Variant | null): Record<string, unknown> {
   if (!reply)
-  return {};
+    return {};
   const unpacked: unknown = reply.get_child_value(0).deep_unpack();
   if (typeof unpacked !== "object" || unpacked === null || Array.isArray(unpacked))
-  return {};
+    return {};
   return Object.fromEntries(Object.entries(unpacked));
 }
 
@@ -80,7 +82,7 @@ export class SystemdUupdStateProvider {
   private _owner: string | null;
   private _subscribed: boolean;
   private _refreshing: boolean;
-  private _pending: boolean;
+  private _pending: number;
   private _retryId: number;
   private _retryDelay: number;
 
@@ -95,7 +97,7 @@ export class SystemdUupdStateProvider {
     this._owner = null;
     this._subscribed = false;
     this._refreshing = false;
-    this._pending = false;
+    this._pending = 0;
     this._retryId = 0;
     this._retryDelay = 1000;
   }
@@ -130,7 +132,7 @@ export class SystemdUupdStateProvider {
                 this._owner = typeof owner === "string" ? owner : null;
                 this._subscribed = false;
                 this._refreshing = false;
-                this._pending = false;
+                this._pending = 0;
                 this._refresh();
               },
               () => {
@@ -138,7 +140,7 @@ export class SystemdUupdStateProvider {
                 this._owner = null;
                 this._subscribed = false;
                 this._refreshing = false;
-                this._pending = false;
+                this._pending = 0;
                 this._clearSystemdState();
               });
             this._signalIds.push(bus.signal_subscribe(DBUS_NAME, MANAGER, null, MANAGER_PATH,
@@ -146,13 +148,16 @@ export class SystemdUupdStateProvider {
                 if (signal === "UnitFilesChanged" || (signal === "Reloading" && !parameters.get_child_value(0).get_boolean()))
                   this._refresh();
                 else if (signal === "UnitNew" || signal === "UnitRemoved") {
-                  if (UNITS.has(parameters.get_child_value(0).get_string()[0]))
-                    this._refresh();
+                  const unit = parameters.get_child_value(0).get_string()[0];
+                  if (unit === "uupd.timer")
+                    this._refresh(TIMER);
+                  else if (unit === "uupd.service")
+                    this._refresh(SERVICE);
                 }
               }));
             for (const path of [DBUS_SERVICE_PATH, DBUS_TIMER_PATH]) {
               this._signalIds.push(bus.signal_subscribe(DBUS_NAME, PROPERTIES, "PropertiesChanged",
-                path, null, Gio.DBusSignalFlags.NONE, () => this._refresh()));
+                path, null, Gio.DBusSignalFlags.NONE, () => this._refresh(path === DBUS_TIMER_PATH ? TIMER : SERVICE)));
             }
           } catch (error: unknown) {
             if (!this._destroyed && this._initCancellable === cancellable) {
@@ -191,7 +196,7 @@ export class SystemdUupdStateProvider {
     this._owner = null;
     this._subscribed = false;
     this._refreshing = false;
-    this._pending = false;
+    this._pending = 0;
     if (this._watchId)
       Gio.bus_unwatch_name(this._watchId);
     this._watchId = 0;
@@ -222,18 +227,18 @@ export class SystemdUupdStateProvider {
     this.store.setSystemdState(createSystemdState());
   }
 
-  private _refresh(): void {
+  private _refresh(units = BOTH): void {
     if (this._destroyed || !this._bus || !this._owner || !this._initCancellable)
       return;
     if (this._refreshing) {
-      this._pending = true;
+      this._pending |= units;
       return;
     }
     this._refreshing = true;
-    void this._readSnapshot(this._bus, this._initCancellable, this._generation);
+    void this._readSnapshot(this._bus, this._initCancellable, this._generation, units);
   }
 
-  private async _readSnapshot(bus: Gio.DBusConnection, cancellable: Gio.Cancellable, generation: number): Promise<void> {
+  private async _readSnapshot(bus: Gio.DBusConnection, cancellable: Gio.Cancellable, generation: number, units: number): Promise<void> {
     const current = () => !this._destroyed && this._generation === generation;
     const managerCall = (method: string, args: GLib.Variant | null, signature: string) =>
       call(bus, MANAGER_PATH, MANAGER, method, args, signature, cancellable);
@@ -270,38 +275,46 @@ export class SystemdUupdStateProvider {
           return;
         this._subscribed = true;
       }
-      // Observe only loaded units; UnitNew/UnitRemoved trigger new snapshots.
-      const [timerUnit, timerType, serviceUnit, serviceType, timerFile, serviceFile] = await Promise.all([
-        read(DBUS_TIMER_PATH, "org.freedesktop.systemd1.Unit"),
-        read(DBUS_TIMER_PATH, "org.freedesktop.systemd1.Timer"),
-        read(DBUS_SERVICE_PATH, "org.freedesktop.systemd1.Unit"),
-        read(DBUS_SERVICE_PATH, "org.freedesktop.systemd1.Service"),
-        readFileState("uupd.timer"),
-        readFileState("uupd.service"),
+      // Read only the affected unit. Structural changes and reconnects refresh both.
+      const readTimer = async () => {
+        const [unit, timer, file] = await Promise.all([
+          read(DBUS_TIMER_PATH, "org.freedesktop.systemd1.Unit"),
+          read(DBUS_TIMER_PATH, "org.freedesktop.systemd1.Timer"),
+          readFileState("uupd.timer"),
+        ]);
+        return {
+          timerLoadState: normalizeOptionalString(unit.LoadState) ?? (file.missing ? "not-found" : null),
+          timerUnitFileState: file.value,
+          timerActiveState: normalizeOptionalString(unit.ActiveState),
+          timerNextElapseUSecRealtime: normalizeOptionalNumber(timer.NextElapseUSecRealtime),
+        };
+      };
+      const readService = async () => {
+        const [unit, service, file] = await Promise.all([
+          read(DBUS_SERVICE_PATH, "org.freedesktop.systemd1.Unit"),
+          read(DBUS_SERVICE_PATH, "org.freedesktop.systemd1.Service"),
+          readFileState("uupd.service"),
+        ]);
+        return {
+          serviceLoadState: normalizeOptionalString(unit.LoadState) ?? (file.missing ? "not-found" : null),
+          serviceActiveState: normalizeOptionalString(unit.ActiveState),
+          serviceSubState: normalizeOptionalString(unit.SubState),
+          serviceResult: normalizeOptionalString(service.Result),
+          serviceExecMainStatus: normalizeOptionalNumber(service.ExecMainStatus),
+          serviceInactiveEnterTimestamp: normalizeOptionalNumber(unit.InactiveEnterTimestamp),
+          serviceInactiveExitTimestampMonotonic: normalizeOptionalNumber(unit.InactiveExitTimestampMonotonic),
+        };
+      };
+      const [timer, service] = await Promise.all([
+        (units & TIMER) !== 0 ? readTimer() : {},
+        (units & SERVICE) !== 0 ? readService() : {},
       ]);
       if (!current())
         return;
-      const nextState: SystemdState = {
-        timerLoadState: normalizeOptionalString(timerUnit.LoadState) ?? (timerFile.missing ? "not-found" : null),
-        timerUnitFileState: timerFile.value,
-        timerActiveState: normalizeOptionalString(timerUnit.ActiveState),
-
-        timerNextElapseUSecRealtime: normalizeOptionalNumber(timerType.NextElapseUSecRealtime),
-
-        serviceLoadState: normalizeOptionalString(serviceUnit.LoadState) ?? (serviceFile.missing ? "not-found" : null),
-        serviceActiveState: normalizeOptionalString(serviceUnit.ActiveState),
-        serviceSubState: normalizeOptionalString(serviceUnit.SubState),
-        serviceResult: normalizeOptionalString(serviceType.Result),
-        serviceExecMainStatus: normalizeOptionalNumber(serviceType.ExecMainStatus),
-
-        serviceInactiveEnterTimestamp: normalizeOptionalNumber(serviceUnit.InactiveEnterTimestamp),
-        serviceInactiveExitTimestampMonotonic: normalizeOptionalNumber(serviceUnit.InactiveExitTimestampMonotonic),
-
-      };
-      this.store.setSystemdState(nextState);
+      this.store.patchSystemdState({ ...timer, ...service });
       if (failures.partial) {
         this._retry();
-      } else {
+      } else if (units === BOTH) {
         if (this._retryId) {
           GLib.source_remove(this._retryId);
           this._retryId = 0;
@@ -318,8 +331,9 @@ export class SystemdUupdStateProvider {
       if (current()) {
         this._refreshing = false;
         if (this._pending) {
-          this._pending = false;
-          this._refresh();
+          const pending = this._pending;
+          this._pending = 0;
+          this._refresh(pending);
         }
       }
     }
