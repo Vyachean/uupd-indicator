@@ -8,17 +8,18 @@
  * Copyright: 2025
  */
 
+import type Gio from "gi://Gio";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import { Extension } from "resource:///org/gnome/shell/extensions/extension.js";
 
 import { UupdIndicator } from "./lib/indicator.js";
-import { createExtensionSettings, type SettingsFacade } from "./lib/settings.js";
+import { SETTINGS_SCHEMA_ID } from "./lib/settings.js";
 import { SystemdUupdStateProvider } from "./lib/systemdProvider.js";
 import { IndicatorStateStore } from "./lib/state.js";
 import { createDeploymentStatusCoordinator } from "./lib/deploymentStatusCoordinator.js";
 
 export default class UupdIndicatorExtension extends Extension {
-  private _settings: SettingsFacade | null = null;
+  private _settings: Gio.Settings | null = null;
   private _provider: SystemdUupdStateProvider | null = null;
   private _state: IndicatorStateStore | null = null;
   private _deploymentCoordinator: { destroy(): void; refresh(): void } | null = null;
@@ -26,7 +27,7 @@ export default class UupdIndicatorExtension extends Extension {
 
   override enable(): void {
     try {
-      this._settings = createExtensionSettings(this);
+      this._settings = this.getSettings(SETTINGS_SCHEMA_ID);
       const store = new IndicatorStateStore();
       this._state = store;
       const provider = new SystemdUupdStateProvider(store);
@@ -52,7 +53,6 @@ export default class UupdIndicatorExtension extends Extension {
     this._provider?.destroy();
     this._provider = null;
     this._state = null;
-    this._settings?.destroy();
     this._settings = null;
   }
 }
