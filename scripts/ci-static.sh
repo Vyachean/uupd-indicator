@@ -26,7 +26,7 @@ glib-compile-schemas dist/uupd-indicator@vyachean.github.io/schemas
 echo "==> Run GJS unit tests against staged extension"
 for test in tests/settings-fallback.js tests/deployment-status.js tests/coordinator.js tests/state.js tests/formatting.js; do
   [ -f "$test" ] || { echo "ERROR: required test is missing: $test" >&2; exit 1; }
-  gjs -m "$test"
+  GSETTINGS_BACKEND=memory gjs -m "$test"
 done
 
 echo "==> Exercise the systemd adapter against a private D-Bus service"
