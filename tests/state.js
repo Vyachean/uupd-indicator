@@ -1,5 +1,6 @@
 import {
   createInitialState,
+  IndicatorStateStore,
   deriveIndicatorState,
   isServiceFailed,
   isServiceActiveOrStarting,
@@ -23,23 +24,11 @@ assert(isServiceFailed("failed"), "failed service should be recognized");
 assert(!isServiceFailed("active"), "active service should not be failed");
 
 const initial = createInitialState();
-assert(isTimerEnabled(initial) === false, "initial timer should be disabled");
-assert(
-  isTimerEnabled({ ...initial, timerUnitFileState: "enabled", timerEnabled: false }),
-  "explicit enabled UnitFileState should be authoritative",
-);
-assert(
-  !isTimerEnabled({ ...initial, timerUnitFileState: "disabled", timerEnabled: true }),
-  "explicit disabled UnitFileState should override a stale derived enabled value",
-);
-assert(
-  !isTimerEnabled({ ...initial, timerUnitFileState: "masked", timerEnabled: true }),
-  "explicit masked UnitFileState should override a stale derived enabled value",
-);
-assert(
-  isTimerEnabled({ ...initial, timerUnitFileState: null, timerEnabled: true }),
-  "derived timerEnabled should remain a fallback when UnitFileState is unavailable",
-);
+assert(!isTimerEnabled(initial), "unknown timer must not count as enabled");
+assert(isTimerEnabled({ ...initial, timerUnitFileState: "enabled" }), "explicit enabled timer");
+assert(isTimerEnabled({ ...initial, timerUnitFileState: "enabled-runtime" }), "runtime-enabled timer");
+assert(!isTimerEnabled({ ...initial, timerUnitFileState: "disabled" }), "disabled timer");
+assert(!isTimerEnabled({ ...initial, timerUnitFileState: "masked" }), "masked timer");
 assert(deriveIndicatorState(initial).mode === "hidden", "default auto mode should hide an idle indicator");
 assert(deriveIndicatorState(initial, { visibilityMode: "always" }).mode === "unknown", "always mode should distinguish missing information");
 
@@ -64,8 +53,23 @@ const rebootRequired = { ...initial, deploymentStatus: "reboot-required" };
 assert(deriveIndicatorState(rebootRequired).mode === "reboot-required", "reboot status should be shown by default");
 assert(deriveIndicatorState(rebootRequired, { showRebootRequired: false }).mode === "hidden", "disabled reboot notices should be hidden");
 
-const legacyActiveField = { ...initial, serviceState: "active" };
-assert(deriveIndicatorState({ ...legacyActiveField, timerEnabled: true }).mode === "updating", "legacy serviceState should still be recognized");
 
 assert(deriveIndicatorState({...initial, serviceLoadState: "not-found"}, {visibilityMode: "always"}).mode === "unavailable", "missing unit is unavailable");
 assert(deriveIndicatorState({...initial, serviceActiveState: "inactive", timerUnitFileState: "disabled"}, {visibilityMode: "always"}).mode === "disabled", "disabled timer is not healthy idle");
+
+const store = new IndicatorStateStore();
+let changes = 0;
+const unsubscribe = store.subscribe(() => changes++);
+store.setSystemdState({ serviceActiveState: "inactive", timerUnitFileState: "enabled" });
+store.updateDeploymentStatus({ status: "clean", source: "rpm-ostree", checkedAt: 1 });
+const before = changes;
+store.updateDeploymentStatus({ status: "clean", source: "rpm-ostree", checkedAt: 2 });
+assert(changes === before && store.getState().deploymentStatusCheckedAt === 2, "clean timestamps should not redraw the UI");
+store.patchSystemdState({ serviceActiveState: "active" });
+assert(store.getState().timerUnitFileState === "enabled" && store.getState().deploymentStatus === "clean", "targeted systemd update must preserve other observations");
+store.setSystemdState({});
+assert(store.getState().serviceActiveState === null && store.getState().deploymentStatus === "clean", "systemd loss must preserve independent deployment result");
+unsubscribe();
+const after = changes;
+store.updateDeploymentStatus({ status: "reboot-required", source: "rpm-ostree", checkedAt: 3 });
+assert(changes === after, "unsubscribed listener must not receive updates");
