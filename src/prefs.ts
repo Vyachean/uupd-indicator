@@ -101,7 +101,7 @@ export default class UupdIndicatorPreferences extends ExtensionPreferences {
       releaseRow.subtitle = _("Checking…");
       try {
         const result = await checkStableRelease(this.metadata.version, cancellable);
-        if (cleanedUp || cancellable.is_cancelled())
+        if (cancellable.is_cancelled())
           return;
         switch (result.status) {
         case "available":
@@ -121,7 +121,7 @@ export default class UupdIndicatorPreferences extends ExtensionPreferences {
           break;
         }
       } finally {
-        if (!cleanedUp) {
+        if (!cancellable.is_cancelled()) {
           releaseCheck = null;
           checkButton.sensitive = true;
         }
