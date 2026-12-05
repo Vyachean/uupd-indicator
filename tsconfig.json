@@ -5,7 +5,7 @@
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "types": [],
-    "rootDir": "uupd-indicator@projectbluefin.io",
+    "rootDir": "src",
     "outDir": "dist/uupd-indicator@vyachean.github.io",
     "strict": true,
     "noImplicitOverride": true,
@@ -15,5 +15,5 @@
     "skipLibCheck": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["uupd-indicator@projectbluefin.io/**/*.ts", "types/**/*.d.ts"]
+  "include": ["src/**/*.ts", "types/**/*.d.ts"]
 }

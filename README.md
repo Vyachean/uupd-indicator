@@ -55,7 +55,7 @@ The default `Auto` mode hides the indicator while idle, shows a pulsing icon whi
 gnome-extensions prefs uupd-indicator@vyachean.github.io
 ```
 
-The extension reports only states it can observe. Always mode distinguishes unknown or unavailable uupd data from idle and explicitly disabled automatic updates. An independently confirmed restart requirement can still be displayed. It does not read the journal or claim exact phases, percentages, or package-level progress. Restart-required is derived from a separate, timeout-bounded `bootc status --json` probe, with the read-only rpm-ostree system D-Bus `Deployments` property as a fallback; unknown probe results do not produce a restart prompt. Deployment state is refreshed on enable, update completion, menu open, resume and rpm-ostree Sysroot property changes. External bootc-only changes may not be reflected until a refresh.
+The extension reports only states it can observe. Always mode distinguishes unknown or unavailable uupd data from idle and explicitly disabled automatic updates. An independently confirmed restart requirement can still be displayed. It does not read the journal or claim exact phases, percentages, or package-level progress. Restart-required is derived from the read-only rpm-ostree system D-Bus `Deployments` property, with a timeout-bounded unprivileged `bootc status --json` fallback; unknown probe results do not produce a restart prompt. A root-only bootc command is unavailable for the current extension lifetime; other failures are retried on demand after five minutes. Deployment state is refreshed on enable, update completion, menu open, resume and relevant rpm-ostree `Deployments` changes, coalesced with at least five seconds between probe starts. External bootc-only changes may not be reflected until a refresh.
 
 ## Installation details
 
@@ -113,7 +113,7 @@ Log out and back in before installing or enabling the new UUID (GNOME may keep t
 
 ## Source installation and development updates
 
-For development, use GNOME 51, Node.js 22.13+, npm, just, GJS, Python 3 and GNOME extension/schema tooling. This workflow builds from source and is separate from release installation.
+For development, use GNOME 51, Node.js 22.13+, npm, just, GJS, Python 3 and the installation requirements above. The source workflow packages the extension, then delegates local installation, update and uninstall to the same release helper. Run as your desktop user.
 
 ```bash
 git clone https://github.com/Vyachean/uupd-indicator.git
@@ -131,7 +131,7 @@ npm ci
 just update
 ```
 
-`just update` rebuilds and refreshes the installed extension files. It does not update the operating system. To remove the installed copy while keeping the checkout, run `just uninstall`.
+`just update` rebuilds and refreshes the installed extension files, retaining the enabled state and using the same rollback path as a release install. After a new install, log out and back in, then run `just enable`. It does not update the operating system. To remove the installed copy while keeping the checkout, run `just uninstall`.
 
 ## Install a verified CI build
 
@@ -173,7 +173,7 @@ If `gnome-extensions install` reports that `metadata.json` is missing, the outer
 
 ## Development and verification
 
-The extension is written in strict TypeScript and built for GNOME's GJS runtime. The build emits JavaScript into `dist/uupd-indicator@vyachean.github.io`; that generated tree is what packaging and installation use. The extension coordinates systemd state, deployment status, settings, and indicator presentation through separate providers and state/formatting helpers.
+The extension is written in strict TypeScript in `src/` and built for GNOME's GJS runtime. The build emits JavaScript into `dist/uupd-indicator@vyachean.github.io`; that generated tree is what packaging and installation use. The extension owns a plain state store. The systemd and deployment backends publish independent observations, native GSettings supplies preferences, and pure state derivation drives the indicator. The systemd adapter refreshes only the affected unit for unit-specific events; startup, global unit-file changes and recovery refresh both.
 
 ```bash
 npm ci
@@ -185,7 +185,7 @@ just package
 
 `npm run lint` runs Oxlint with type-aware TypeScript rules enabled through `oxlint-tsgolint`; `npm run typecheck` separately runs the TypeScript compiler.
 
-The packaged-extension smoke tests run under `gnome-shell-test-tool` with isolated XDG directories and private D-Bus buses. The main smoke supplies controlled provider snapshots and checks startup/registration, `Auto`/`Always` state priority, popup rows, dismissal, animation behavior against Shell animation and reduced-motion settings, and cleanup after disable/re-enable. A separate preferences smoke asks GNOME Shell to open the GTK/Adwaita preferences window, checks that it appears with the expected title, and closes it. These tests do not query real systemd units or verify real host settings persistence or preferences interaction. Check CI for results for the current revision; the container tests are diagnostic coverage only. **Real Bluefin GNOME Shell 51 verification remains pending and unverified** until evidence from a real host session is recorded. See [GNOME 51 verification](docs/gnome51-verification.md) for the acceptance procedure and limits of each check.
+The packaged-extension smoke tests run under `gnome-shell-test-tool` with isolated XDG directories and private D-Bus buses. The main smoke supplies controlled provider snapshots and checks startup/registration, `Auto`/`Always` state priority, popup rows, dismissal, animation behavior against Shell animation and reduced-motion settings, and cleanup after disable/re-enable. A separate preferences smoke asks GNOME Shell to open the GTK/Adwaita preferences window, checks that it appears with the expected title, and closes it. These tests do not query real systemd units or verify real host settings persistence or preferences interaction. Unit tests exercise native GSettings on an isolated memory backend. Check CI for results for the current revision; the container tests are diagnostic coverage only. **Real Bluefin GNOME Shell 51 verification remains pending and unverified** until evidence from a real host session is recorded. See [GNOME 51 verification](docs/gnome51-verification.md) for the acceptance procedure and limits of each check.
 
 For porting and review guidance, see the [GNOME Shell 51 extension upgrade guide](https://gjs.guide/extensions/upgrading/gnome-shell-51.html), [EGO review guidelines](https://gjs.guide/extensions/review-guidelines/review-guidelines.html), and [GNOME extension best practices](https://gjs.guide/extensions/review-guidelines/best-practices.html). These are engineering references; EGO publication or approval is not a release requirement.
 

@@ -11,27 +11,31 @@ export { VISIBILITY_MODE_ALWAYS, VISIBILITY_MODE_AUTO };
 export type { DeploymentSource, DeploymentStatus, VisibilityMode };
 export type IndicatorMode = "hidden" | "updating" | "failed" | "reboot-required" | "idle" | "unavailable" | "unknown" | "disabled";
 
-/** Snapshot of the systemd units and deployment probe used by the indicator. */
-export interface ExtensionState {
-  deploymentStatus: DeploymentStatus;
-  deploymentStatusSource: DeploymentSource;
-  deploymentStatusCheckedAt: number | null;
-  timerEnabled: boolean;
+/** Only observed systemd properties; derived values are computed, never stored. */
+export interface SystemdState {
   timerLoadState: string | null;
   timerUnitFileState: string | null;
   timerActiveState: string | null;
-  timerSubState: string | null;
   timerNextElapseUSecRealtime: number | null;
-  timerLastTriggerUSec: number | null;
-  serviceState: string | null;
   serviceLoadState: string | null;
   serviceActiveState: string | null;
   serviceSubState: string | null;
   serviceResult: string | null;
   serviceExecMainStatus: number | null;
-  serviceActiveEnterTimestamp: number | null;
   serviceInactiveEnterTimestamp: number | null;
   serviceInactiveExitTimestampMonotonic: number | null;
+}
+
+export interface DeploymentUpdate {
+  status: DeploymentStatus;
+  source: DeploymentSource;
+  checkedAt: number | null;
+}
+
+export interface ExtensionState extends SystemdState {
+  deploymentStatus: DeploymentStatus;
+  deploymentStatusSource: DeploymentSource;
+  deploymentStatusCheckedAt: number | null;
 }
 
 export interface IndicatorStateOptions {
@@ -45,48 +49,78 @@ export interface DerivedIndicatorState {
   visible: boolean;
   pulsing: boolean;
   timerEnabled: boolean;
-  serviceActiveState: string | null;
-  deploymentStatus: DeploymentStatus;
   serviceFailed: boolean;
-  serviceUpdating: boolean;
-  rebootRequired: boolean;
-  showRebootRequired: boolean;
-  visibilityMode: VisibilityMode;
   iconName: string;
 }
 
-export function createInitialState(): ExtensionState {
+export function createSystemdState(): SystemdState {
   return {
-    deploymentStatus: "unknown",
-    deploymentStatusSource: null,
-    deploymentStatusCheckedAt: null,
-    timerEnabled: false,
     timerLoadState: null,
     timerUnitFileState: null,
     timerActiveState: null,
-    timerSubState: null,
     timerNextElapseUSecRealtime: null,
-    timerLastTriggerUSec: null,
-    serviceState: null,
     serviceLoadState: null,
     serviceActiveState: null,
     serviceSubState: null,
     serviceResult: null,
     serviceExecMainStatus: null,
-    serviceActiveEnterTimestamp: null,
     serviceInactiveEnterTimestamp: null,
     serviceInactiveExitTimestampMonotonic: null,
   };
 }
 
-export function isTimerEnabled(
-  state: Pick<ExtensionState, "timerEnabled"> & Partial<Pick<ExtensionState, "timerUnitFileState">>,
-): boolean {
-  const unitFileState = state.timerUnitFileState;
-  if (unitFileState !== null && unitFileState !== undefined)
-    return unitFileState === "enabled" || unitFileState === "enabled-runtime";
+export function createInitialState(): ExtensionState {
+  return {
+    ...createSystemdState(),
+    deploymentStatus: "unknown",
+    deploymentStatusSource: null,
+    deploymentStatusCheckedAt: null,
+  };
+}
 
-  return state.timerEnabled;
+export function isTimerEnabled(state: Pick<SystemdState, "timerUnitFileState">): boolean {
+  return state.timerUnitFileState === "enabled" || state.timerUnitFileState === "enabled-runtime";
+}
+
+/** Owned by the extension, not by either system backend. */
+export class IndicatorStateStore {
+  private state = createInitialState();
+  private readonly listeners = new Set<() => void>();
+
+  getState(): ExtensionState {
+    return { ...this.state };
+  }
+
+  subscribe(callback: () => void): () => void {
+    this.listeners.add(callback);
+    return () => { this.listeners.delete(callback); };
+  }
+
+  setSystemdState(snapshot: Partial<SystemdState>): void {
+    this.patchSystemdState({ ...createSystemdState(), ...snapshot });
+  }
+
+  patchSystemdState(snapshot: Partial<SystemdState>): void {
+    const next = { ...this.state, ...snapshot };
+    if (JSON.stringify(next) === JSON.stringify(this.state))
+      return;
+    this.state = next;
+    this.notify();
+  }
+
+  updateDeploymentStatus({ status, source, checkedAt }: DeploymentUpdate): void {
+    const changed = status !== this.state.deploymentStatus
+      || source !== this.state.deploymentStatusSource
+      || (status === "reboot-required" && checkedAt !== this.state.deploymentStatusCheckedAt);
+    this.state = { ...this.state, deploymentStatus: status, deploymentStatusSource: source, deploymentStatusCheckedAt: checkedAt };
+    if (changed)
+      this.notify();
+  }
+
+  private notify(): void {
+    for (const listener of this.listeners)
+      listener();
+  }
 }
 
 export { isServiceActiveOrStarting, isServiceUpdating, isServiceFailed };
@@ -116,7 +150,7 @@ export function deriveIndicatorState(
   options: IndicatorStateOptions = {},
 ): DerivedIndicatorState {
   const timerEnabled = isTimerEnabled(state);
-  const serviceActiveState = state.serviceActiveState ?? state.serviceState;
+  const serviceActiveState = state.serviceActiveState;
   const deploymentStatus = state.deploymentStatus;
   const serviceFailed = isServiceFailed(serviceActiveState);
   const serviceUpdating = isServiceUpdating(serviceActiveState, state.serviceSubState);
@@ -151,13 +185,7 @@ export function deriveIndicatorState(
     visible: mode !== "hidden",
     pulsing: mode === "updating",
     timerEnabled,
-    serviceActiveState,
-    deploymentStatus,
     serviceFailed,
-    serviceUpdating,
-    rebootRequired,
-    showRebootRequired,
-    visibilityMode,
     iconName: getServiceStateIconName(mode),
   };
 }

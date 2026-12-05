@@ -18,6 +18,12 @@ type GLibRuntime = Pick<typeof GLib,
 type GioRuntime = Pick<typeof Gio, "SubprocessFlags" | "Cancellable" | "Subprocess">;
 
 const COMMAND_TIMEOUT_MS = 10_000;
+const BOOTC_RETRY_USEC = 300_000_000;
+
+export interface BootcRetryState {
+  requiresRoot: boolean;
+  retryAt: number;
+}
 
 function isCancelled(cancellable: Cancellable | null): boolean {
   return cancellable?.is_cancelled() === true;
@@ -74,18 +80,18 @@ export async function runCommandOutput(
   try {
     const subprocess = subprocessFactory(
       argv,
-      gio.SubprocessFlags.STDOUT_PIPE | gio.SubprocessFlags.STDERR_SILENCE,
+      gio.SubprocessFlags.STDOUT_PIPE | gio.SubprocessFlags.STDERR_PIPE,
     );
     proc = subprocess;
     // Use the native callback API without modifying Gio.Subprocess.prototype.
-    const stdout = await new Promise<string>((resolve, reject) => {
+    const { stdout, stderr } = await new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
       subprocess.communicate_utf8_async(null, commandCancellable, (_source, result) => {
         try {
-          const [success, output] = subprocess.communicate_utf8_finish(result);
+          const [success, output, errorOutput] = subprocess.communicate_utf8_finish(result);
           if (!success || typeof output !== "string")
             reject(new Error(`${argv[0]} did not return status output`));
           else
-            resolve(output);
+            resolve({ stdout: output, stderr: errorOutput });
         } catch (error: unknown) {
           reject(error);
         }
@@ -94,8 +100,12 @@ export async function runCommandOutput(
 
     if (isCancelled(commandCancellable))
       throw createCancellationError();
-    if (!subprocess.get_successful())
+    if (!subprocess.get_successful()) {
+      // Only classify the documented privilege error; do not log arbitrary stderr.
+      if (stderr.includes("This command must be executed as the root user"))
+        throw new Error("bootc requires root privileges");
       throw new Error(`${argv[0]} failed`);
+    }
 
     return stdout;
   } finally {
@@ -219,39 +229,23 @@ export async function checkDeploymentStatus(
     runCommandOutputFn = runCommandOutput,
     readRpmOstreeDeploymentsFn = readRpmOstreeDeployments,
     now = Date.now,
+    monotonicNow = GLib.get_monotonic_time,
+    bootcRetryState = { requiresRoot: false, retryAt: 0 },
   }: {
     findProgramInPath?: (command: string) => string | null;
     runCommandOutputFn?: RunCommandOutput;
     readRpmOstreeDeploymentsFn?: (cancellable: Cancellable | null) => Promise<unknown>;
     now?: () => number;
+    monotonicNow?: () => number;
+    bootcRetryState?: BootcRetryState;
   } = {},
 ): Promise<DeploymentCheckResult> {
   const checkedAt = now();
   if (isCancelled(cancellable))
     throw createCancellationError();
 
-  if (findProgramInPath("bootc")) {
-    try {
-      if (isCancelled(cancellable))
-        throw createCancellationError();
-      const stdout = await runProbeCommand(
-        ["bootc", "status", "--json"],
-        cancellable,
-        runCommandOutputFn,
-      );
-      const status = parseBootcJson(JSON.parse(stdout) as unknown);
-      if (status !== "unknown")
-        return { status, source: "bootc", checkedAt };
-    } catch (error: unknown) {
-      if (isCancelled(cancellable))
-        throw error;
-      console.warn(`[uupd-indicator] bootc status check failed: ${errorMessage(error)}`);
-    }
-  }
-
-  if (isCancelled(cancellable))
-    throw createCancellationError();
-  // A missing daemon or inaccessible bus is an unavailable capability.
+  // Prefer the unprivileged read-only API. The presence of a bootc binary
+  // does not imply that the logged-in user can query its status.
   try {
     const deployments = await readRpmOstreeDeploymentsFn(cancellable);
     if (isCancelled(cancellable))
@@ -262,6 +256,36 @@ export async function checkDeploymentStatus(
   } catch (error: unknown) {
     if (isCancelled(cancellable))
       throw error;
+  }
+
+  if (isCancelled(cancellable))
+    throw createCancellationError();
+  if (!bootcRetryState.requiresRoot && monotonicNow() >= bootcRetryState.retryAt
+      && findProgramInPath("bootc")) {
+    try {
+      const stdout = await runProbeCommand(
+        ["bootc", "status", "--json"],
+        cancellable,
+        runCommandOutputFn,
+      );
+      const status = parseBootcJson(JSON.parse(stdout) as unknown);
+      if (status !== "unknown") {
+        bootcRetryState.retryAt = 0;
+        return { status, source: "bootc", checkedAt };
+      }
+      bootcRetryState.retryAt = monotonicNow() + BOOTC_RETRY_USEC;
+    } catch (error: unknown) {
+      if (isCancelled(cancellable))
+        throw error;
+      const message = errorMessage(error);
+      if (message === "bootc requires root privileges") {
+        // Expected unavailable capability in an unprivileged Shell session.
+        bootcRetryState.requiresRoot = true;
+      } else {
+        bootcRetryState.retryAt = monotonicNow() + BOOTC_RETRY_USEC;
+        console.warn(`[uupd-indicator] bootc status check failed: ${message}`);
+      }
+    }
   }
 
   return { status: "unknown", source: null, checkedAt };

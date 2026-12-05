@@ -1,3 +1,4 @@
+import Gio from "gi://Gio";
 import Gtk from "gi://Gtk";
 import Adw from "gi://Adw";
 
@@ -7,8 +8,7 @@ import {
 } from "resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js";
 
 import {
-  createExtensionSettings,
-  getShowRebootRequired,
+  SETTINGS_SCHEMA_ID,
   getVisibilityMode,
   SHOW_REBOOT_REQUIRED_KEY,
   VISIBILITY_MODE_KEY,
@@ -18,7 +18,7 @@ import {
 
 export default class UupdIndicatorPreferences extends ExtensionPreferences {
   override async fillPreferencesWindow(window: Adw.PreferencesWindow): Promise<void> {
-    const settings = createExtensionSettings(this);
+    const settings = this.getSettings(SETTINGS_SCHEMA_ID);
     const visibilityOptions = [
       {
         id: VISIBILITY_MODE_AUTO,
@@ -44,58 +44,25 @@ export default class UupdIndicatorPreferences extends ExtensionPreferences {
       model: Gtk.StringList.new(visibilityOptions.map(option => option.label)),
     });
 
-    let syncingVisibilityRow = false;
-    const syncVisibilityRow = (comboRow: Adw.ComboRow): void => {
-      const option = visibilityOptions[comboRow.selected] ?? defaultVisibilityOption;
-
-      comboRow.subtitle = option.subtitle;
-      if (!syncingVisibilityRow)
-        settings.setVisibilityMode(option.id);
+    const syncVisibility = (): void => {
+      const selected = getVisibilityMode(settings) === VISIBILITY_MODE_ALWAYS ? 1 : 0;
+      row.subtitle = (visibilityOptions[selected] ?? defaultVisibilityOption).subtitle;
+      if (row.selected !== selected)
+        row.selected = selected;
     };
-
-    const selectedIndex = visibilityOptions.findIndex(
-      option => option.id === getVisibilityMode(settings)
-    );
-    syncingVisibilityRow = true;
-    row.selected = selectedIndex >= 0 ? selectedIndex : 0;
-    syncVisibilityRow(row);
-    syncingVisibilityRow = false;
-    row.connect("notify::selected", syncVisibilityRow);
-    const visibilitySettingsChangedId = settings.connect(`changed::${VISIBILITY_MODE_KEY}`, () => {
-      const index = visibilityOptions.findIndex(option => option.id === getVisibilityMode(settings));
-      const selected = index >= 0 ? index : 0;
-      if (row.selected === selected)
-        return;
-      syncingVisibilityRow = true;
-      row.selected = selected;
-      syncVisibilityRow(row);
-      syncingVisibilityRow = false;
+    syncVisibility();
+    row.connect("notify::selected", () => {
+      const option = visibilityOptions[row.selected] ?? defaultVisibilityOption;
+      if (getVisibilityMode(settings) !== option.id)
+        settings.set_string(VISIBILITY_MODE_KEY, option.id);
     });
+    const visibilitySettingsChangedId = settings.connect(`changed::${VISIBILITY_MODE_KEY}`, syncVisibility);
 
     const rebootRow = new Adw.SwitchRow({
       title: _("Show restart-required status"),
       subtitle: _("Keep the indicator visible when a system update is staged and a restart is required."),
-      active: getShowRebootRequired(settings),
     });
-    let syncingRebootRow = false;
-
-    rebootRow.connect("notify::active", (switchRow: Adw.SwitchRow) => {
-      if (syncingRebootRow)
-        return;
-
-      settings.setShowRebootRequired(switchRow.active);
-    });
-
-    const rebootSettingsChangedId = settings.connect(`changed::${SHOW_REBOOT_REQUIRED_KEY}`, () => {
-      const nextValue = getShowRebootRequired(settings);
-
-      if (rebootRow.active === nextValue)
-        return;
-
-      syncingRebootRow = true;
-      rebootRow.active = nextValue;
-      syncingRebootRow = false;
-    });
+    settings.bind(SHOW_REBOOT_REQUIRED_KEY, rebootRow, "active", Gio.SettingsBindFlags.DEFAULT);
 
     group.add(row);
     group.add(rebootRow);
@@ -108,10 +75,7 @@ export default class UupdIndicatorPreferences extends ExtensionPreferences {
       cleanedUp = true;
       if (visibilitySettingsChangedId)
         settings.disconnect(visibilitySettingsChangedId);
-      if (rebootSettingsChangedId)
-        settings.disconnect(rebootSettingsChangedId);
-
-      settings.destroy();
+      Gio.Settings.unbind(rebootRow, "active");
     };
     window.connect("close-request", cleanup);
     window.connect("destroy", cleanup);

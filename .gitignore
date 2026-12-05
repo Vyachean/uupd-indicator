@@ -24,4 +24,4 @@ build-artifacts/
 *.bak
 .*.un~
 host-diagnostics-*.md
-uupd-indicator@projectbluefin.io/schemas/gschemas.compiled
+src/schemas/gschemas.compiled

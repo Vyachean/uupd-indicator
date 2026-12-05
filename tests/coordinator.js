@@ -1,8 +1,11 @@
+import GLib from "gi://GLib";
+import Gio from "gi://Gio";
 import {
+  hasDeploymentChange,
   createDeploymentStatusCoordinator,
 } from "../dist/uupd-indicator@vyachean.github.io/lib/deploymentStatusCoordinator.js";
 import {
-  createFallbackSettings,
+  SETTINGS_SCHEMA_ID, SHOW_REBOOT_REQUIRED_KEY,
 } from "../dist/uupd-indicator@vyachean.github.io/lib/settings.js";
 
 function assert(condition, message) {
@@ -14,11 +17,18 @@ function flushMicrotasks() {
   return new Promise(resolve => setTimeout(resolve, 0));
 }
 
+function createTestSettings() {
+  const source = Gio.SettingsSchemaSource.new_from_directory(
+    "dist/uupd-indicator@vyachean.github.io/schemas", null, false);
+  const settings = new Gio.Settings({ settings_schema: source.lookup(SETTINGS_SCHEMA_ID, false) });
+  settings.reset(SHOW_REBOOT_REQUIRED_KEY);
+  return settings;
+}
+
 function createProvider(initialActiveState = "inactive") {
   let serviceActiveState = initialActiveState;
   let serviceSubState = null;
-  const listeners = new Map();
-  let nextId = 1;
+  const listeners = new Set();
   const deploymentUpdates = [];
 
   return {
@@ -26,16 +36,14 @@ function createProvider(initialActiveState = "inactive") {
     setServiceActiveState(next, nextSubState = null) {
       serviceActiveState = next;
       serviceSubState = nextSubState;
-      for (const cb of listeners.values()) cb();
+      for (const cb of listeners) cb();
     },
     updateDeploymentStatus(s) { deploymentUpdates.push(s); },
     getDeploymentUpdates() { return deploymentUpdates; },
-    connect(_signal, cb) {
-      const id = nextId++;
-      listeners.set(id, cb);
-      return id;
+    subscribe(cb) {
+      listeners.add(cb);
+      return () => { listeners.delete(cb); };
     },
-    disconnect(id) { listeners.delete(id); },
   };
 }
 
@@ -43,8 +51,9 @@ function createProvider(initialActiveState = "inactive") {
 {
   let checkCount = 0;
   const provider = createProvider();
-  const settings = createFallbackSettings();
+  const settings = createTestSettings();
   const coordinator = createDeploymentStatusCoordinator(provider, settings, {
+    minCheckIntervalMs: 0,
     checkDeploymentStatus: () => {
       checkCount++;
       return Promise.resolve({ status: "clean", source: "bootc", checkedAt: checkCount });
@@ -75,8 +84,9 @@ function createProvider(initialActiveState = "inactive") {
   };
 
   const provider = createProvider();
-  const settings = createFallbackSettings();
+  const settings = createTestSettings();
   const coordinator = createDeploymentStatusCoordinator(provider, settings, {
+    minCheckIntervalMs: 0,
     checkDeploymentStatus: mockCheck,
   });
 
@@ -101,8 +111,9 @@ function createProvider(initialActiveState = "inactive") {
   };
 
   const provider = createProvider();
-  const settings = createFallbackSettings();
+  const settings = createTestSettings();
   const coordinator = createDeploymentStatusCoordinator(provider, settings, {
+    minCheckIntervalMs: 0,
     checkDeploymentStatus: mockCheck,
   });
 
@@ -142,8 +153,9 @@ function createProvider(initialActiveState = "inactive") {
   };
 
   const provider = createProvider();
-  const settings = createFallbackSettings();
+  const settings = createTestSettings();
   const coordinator = createDeploymentStatusCoordinator(provider, settings, {
+    minCheckIntervalMs: 0,
     checkDeploymentStatus: mockCheck,
   });
 
@@ -178,13 +190,14 @@ function createProvider(initialActiveState = "inactive") {
   };
 
   const provider = createProvider();
-  const settings = createFallbackSettings();
+  const settings = createTestSettings();
   const coordinator = createDeploymentStatusCoordinator(provider, settings, {
+    minCheckIntervalMs: 0,
     checkDeploymentStatus: mockCheck,
   });
 
   // Disable the setting while initial check is still pending
-  settings.setShowRebootRequired(false);
+  settings.set_boolean(SHOW_REBOOT_REQUIRED_KEY, false);
   assert(cancellables[0].is_cancelled(), "Disabling reboot notices should cancel the active probe");
 
   // The settings signal clears deployment status (unknown), then skips check()
@@ -213,14 +226,15 @@ function createProvider(initialActiveState = "inactive") {
   };
 
   const provider = createProvider();
-  const settings = createFallbackSettings();
+  const settings = createTestSettings();
   const coordinator = createDeploymentStatusCoordinator(provider, settings, {
+    minCheckIntervalMs: 0,
     checkDeploymentStatus: mockCheck,
   });
 
-  settings.setShowRebootRequired(false);
+  settings.set_boolean(SHOW_REBOOT_REQUIRED_KEY, false);
   assert(cancellables[0].is_cancelled(), "Disabling should cancel the first probe");
-  settings.setShowRebootRequired(true);
+  settings.set_boolean(SHOW_REBOOT_REQUIRED_KEY, true);
 
   resolvers[0]({ status: "reboot-required", source: "bootc", checkedAt: 1 });
   await flushMicrotasks();
@@ -247,10 +261,11 @@ function createProvider(initialActiveState = "inactive") {
   };
 
   const provider = createProvider();
-  const settings = createFallbackSettings();
-  settings.setShowRebootRequired(false);
+  const settings = createTestSettings();
+  settings.set_boolean(SHOW_REBOOT_REQUIRED_KEY, false);
 
   const coordinator = createDeploymentStatusCoordinator(provider, settings, {
+    minCheckIntervalMs: 0,
     checkDeploymentStatus: mockCheck,
   });
 
@@ -270,8 +285,9 @@ function createProvider(initialActiveState = "inactive") {
   };
 
   const provider = createProvider();
-  const settings = createFallbackSettings();
+  const settings = createTestSettings();
   const coordinator = createDeploymentStatusCoordinator(provider, settings, {
+    minCheckIntervalMs: 0,
     checkDeploymentStatus: mockCheck,
   });
 
@@ -301,8 +317,9 @@ function createProvider(initialActiveState = "inactive") {
   };
 
   const provider = createProvider();
-  const settings = createFallbackSettings();
+  const settings = createTestSettings();
   const coordinator = createDeploymentStatusCoordinator(provider, settings, {
+    minCheckIntervalMs: 0,
     checkDeploymentStatus: mockCheck,
   });
 
@@ -317,12 +334,13 @@ function createProvider(initialActiveState = "inactive") {
 // --- Test 8: Destroyed coordinator ignores cancelled check rejection ---
 {
   const provider = createProvider();
-  const settings = createFallbackSettings();
+  const settings = createTestSettings();
   const mockCheck = cancellable => new Promise((_resolve, reject) => {
     cancellable.connect(() => reject(new Error("cancelled")));
   });
 
   const coordinator = createDeploymentStatusCoordinator(provider, settings, {
+    minCheckIntervalMs: 0,
     checkDeploymentStatus: mockCheck,
   });
 
@@ -331,4 +349,32 @@ function createProvider(initialActiveState = "inactive") {
 
   const nonUnknown = provider.getDeploymentUpdates().filter(u => u.status !== "unknown");
   assert(nonUnknown.length === 0, "Destroyed coordinator should not apply cancelled check results");
+}
+
+ // Verify only relevant property changes are considered.
+{
+  const signal = (changed, invalidated = []) =>
+    new GLib.Variant("(sa{sv}as)", ["org.projectatomic.rpmostree1.Sysroot", changed, invalidated]);
+  assert(!hasDeploymentChange(signal({ ActiveTransaction: new GLib.Variant("s", "") })), "Unrelated property must not trigger");
+  assert(hasDeploymentChange(signal({ Deployments: new GLib.Variant("aa{sv}", []) })), "Changed deployments must trigger");
+  assert(hasDeploymentChange(signal({}, ["Deployments"])), "Invalidated deployments must trigger");
+  assert(!hasDeploymentChange(signal({}, ["ActiveTransaction"])), "Unrelated invalidation must not trigger");
+}
+{
+  let count = 0;
+  const provider = createProvider();
+  const settings = createTestSettings();
+  const coordinator = createDeploymentStatusCoordinator(provider, settings, {
+    minCheckIntervalMs: 100,
+    checkDeploymentStatus: async () => ({ status: "clean", source: "rpm-ostree", checkedAt: ++count }),
+  });
+  await flushMicrotasks();
+  for (let i = 0; i < 20; i++) coordinator.refresh();
+  assert(count === 1, "Rapid refresh requests must not start immediate probes");
+  await new Promise(resolve => setTimeout(resolve, 180));
+  assert(count === 2, "Burst should collapse into exactly one trailing probe");
+  coordinator.refresh();
+  coordinator.destroy();
+  await new Promise(resolve => setTimeout(resolve, 180));
+  assert(count === 2, "Destroy must cancel scheduled refresh");
 }

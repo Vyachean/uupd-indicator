@@ -259,9 +259,21 @@ if [[ "$action" != rollback ]]; then
     total=$((total + $(wc -c <"$staged/$name")))
     ((total <= limit)) || die "Uncompressed ZIP too large"
   done <"$tmp/names"
-  for name in metadata.json extension.js prefs.js stylesheet.css LICENSE NOTICE "$schema_file" lib/contracts.js lib/state.js lib/predicates.js lib/formatting.js lib/indicator.js lib/settings.js lib/systemdProvider.js lib/deploymentStatusProvider.js lib/deploymentStatusCoordinator.js; do
+  for name in metadata.json extension.js prefs.js stylesheet.css LICENSE NOTICE "$schema_file"; do
     [[ -f "$staged/$name" ]] || die "Missing archive member: $name"
   done
+  # Check relative module references in the compiler-emitted JS, without
+  # tying the updater to a particular internal module inventory. The build
+  # also validates the complete archive before publication.
+  staged_real=$(realpath -m -- "$staged")
+  while IFS= read -r -d '' module; do
+    imports=$(sed -nE "s/.*[[:space:]]from[[:space:]]*['\"](\\.\\.?\/[^'\"]+)['\"].*/\\1/p; s/^[[:space:]]*import[[:space:]]*['\"](\\.\\.?\/[^'\"]+)['\"].*/\\1/p" "$module")
+    while IFS= read -r imported; do
+      [[ -n "$imported" ]] || continue
+      resolved=$(realpath -m -- "$(dirname "$module")/$imported")
+      [[ "$resolved" == "$staged_real/"* && -f "$resolved" ]] || die "Missing or unsafe local import: $imported"
+    done <<<"$imports"
+  done < <(find "$staged" -type f -name '*.js' -print0)
   meta_ok "$staged/metadata.json" || die "Invalid archive metadata"
   compatible "$staged/metadata.json"
   grep -Fq 'GNU GENERAL PUBLIC LICENSE' "$staged/LICENSE" || die "Missing GPL license"

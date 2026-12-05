@@ -8,7 +8,7 @@
   "scripts": {
     "build": "node scripts/build-extension.mjs",
     "typecheck": "tsc --noEmit",
-    "lint": "oxlint --config .oxlintrc.json uupd-indicator@projectbluefin.io types && oxlint --config .oxlintrc-build.json scripts/build-extension.mjs"
+    "lint": "oxlint --config .oxlintrc.json src types && oxlint --config .oxlintrc-build.json scripts/build-extension.mjs"
   },
   "devDependencies": {
     "@girs/gjs": "5.6.0",
