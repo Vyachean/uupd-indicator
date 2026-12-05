@@ -18,7 +18,7 @@ export interface DeploymentStatusCoordinatorOptions {
 
 // Ignore unrelated Sysroot properties; only deployment changes can alter reboot status.
 export function hasDeploymentChange(parameters: GLib.Variant): boolean {
-  return parameters.get_child_value(1).lookup_value("Deployments", null) !== null
+  return (parameters.get_child_value(1).lookup_value("Deployments", null) as GLib.Variant | null) !== null
     || parameters.get_child_value(2).get_strv().includes("Deployments");
 }
 
