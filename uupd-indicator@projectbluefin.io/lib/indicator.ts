@@ -23,6 +23,7 @@ import {
   type ExtensionState,
   type DerivedIndicatorState,
   type IndicatorStateStore,
+  type IndicatorMode,
 } from "./state.js";
 
 function formatServiceStateLabel(activeState: string | null, subState: string | null): string {
@@ -115,6 +116,7 @@ export const UupdIndicator = GObject.registerClass(
     declare private _pulseDirection: number;
     declare private _iconAnimation: number | null;
     declare private _elapsedTimer: number;
+    declare private _renderedMode: IndicatorMode | null;
     declare private _menuSignalId: number;
     declare private _refreshDeployment: (() => void) | null;
     declare private _shellSettings: St.Settings;
@@ -146,6 +148,7 @@ export const UupdIndicator = GObject.registerClass(
       this._pulseDirection = -1;
       this._iconAnimation = null;
       this._elapsedTimer = 0;
+      this._renderedMode = null;
       this._menuSignalId = 0;
       this._refreshDeployment = null;
       this._shellSettings = St.Settings.get();
@@ -233,15 +236,16 @@ export const UupdIndicator = GObject.registerClass(
     }
 
     private _syncElapsedTimer(): void {
-      const state = this._store?.getState();
-      const running = !this._destroyed && this.menu instanceof PopupMenu.PopupMenu && this.menu.isOpen && state
-        && deriveIndicatorState(state).mode === "updating";
+      const running = !this._destroyed && this.menu instanceof PopupMenu.PopupMenu && this.menu.isOpen
+        && this._renderedMode === "updating";
       if (!running && this._elapsedTimer) {
         GLib.source_remove(this._elapsedTimer);
         this._elapsedTimer = 0;
       } else if (running && !this._elapsedTimer) {
         this._elapsedTimer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
-          this._updateIndicatorState();
+          const state = this._store?.getState();
+          this._setRowVisible(this._rows.elapsed, _("Elapsed"),
+            formatElapsedDuration(state?.serviceInactiveExitTimestampMonotonic ?? null));
           return GLib.SOURCE_CONTINUE;
         });
       }
@@ -303,14 +307,17 @@ export const UupdIndicator = GObject.registerClass(
     }
 
     _stopIconAnimation() {
+      const wasAnimating = this._iconAnimation !== null;
       if (this._iconAnimation) {
         GLib.source_remove(this._iconAnimation);
         this._iconAnimation = null;
       }
 
       if (!this._destroyed) {
-        this._icon.remove_all_transitions();
-        this._icon.opacity = 255;
+        if (wasAnimating || this._icon.opacity !== 255) {
+          this._icon.remove_all_transitions();
+          this._icon.opacity = 255;
+        }
         this._pulseDirection = -1;
       }
     }
@@ -322,7 +329,8 @@ export const UupdIndicator = GObject.registerClass(
         row.label.text = label;
       if (row.value.text !== text)
         row.value.text = text;
-      row.item.visible = visible;
+      if (row.item.visible !== visible)
+        row.item.visible = visible;
     }
 
     _hideAllPopupRows() {
@@ -421,7 +429,10 @@ export const UupdIndicator = GObject.registerClass(
     }
 
     _updatePopup(state: ExtensionState, derivedState: DerivedIndicatorState): void {
-      this._hideAllPopupRows();
+      if (this._renderedMode !== derivedState.mode) {
+        this._hideAllPopupRows();
+        this._renderedMode = derivedState.mode;
+      }
 
       if (derivedState.mode === "failed") {
         this._updateFailedPopup(state);
