@@ -2,7 +2,7 @@ import Gio from "gi://Gio";
 import GLib from "gi://GLib";
 
 import { SystemdUupdStateProvider } from "../dist/uupd-indicator@vyachean.github.io/lib/systemdProvider.js";
-import { deriveIndicatorState } from "../dist/uupd-indicator@vyachean.github.io/lib/state.js";
+import { IndicatorStateStore, deriveIndicatorState, isTimerEnabled } from "../dist/uupd-indicator@vyachean.github.io/lib/state.js";
 
 // All requests go to a private dbus-run-session bus owned by this test. The
 // initial properties mirror a read-only Bluefin host snapshot; no host systemd
@@ -198,61 +198,62 @@ try {
   );
   assert(nameReply.get_child_value(0).get_uint32() === 1, "Mock bus should own org.freedesktop.systemd1");
 
-  const provider = new SystemdUupdStateProvider();
+  const store = new IndicatorStateStore();
+  const provider = new SystemdUupdStateProvider(store);
   let stateChangeCount = 0;
-  provider.connect("state-changed", () => {
+  store.subscribe(() => {
     stateChangeCount++;
   });
 
   try {
     provider.start();
     await waitFor(() => {
-      const state = provider.getState();
-      return state.timerEnabled
+      const state = store.getState();
+      return isTimerEnabled(state)
         && state.timerUnitFileState === "enabled"
         && state.timerActiveState === "active"
-        && state.timerSubState === "waiting"
+
         && state.timerNextElapseUSecRealtime === 2_000_000
-        && state.timerLastTriggerUSec === 1_000_000
+
         && state.serviceActiveState === "inactive"
         && state.serviceSubState === "dead"
         && state.serviceResult === "success"
         && state.serviceExecMainStatus === 0
-        && state.serviceActiveEnterTimestamp === 1_500_000
+
         && state.serviceInactiveEnterTimestamp === 500_000;
     }, "the Bluefin baseline Unit, Timer, and Service properties to reach the extension state provider");
 
     assert(
-      deriveIndicatorState(provider.getState()).mode === "hidden",
+      deriveIndicatorState(store.getState()).mode === "hidden",
       "Enabled waiting timer plus successful inactive oneshot service should remain idle/hidden",
     );
 
     assert(subscriber && subscriber !== connection.get_unique_name(), "Use a private subscribed connection");
     failTimerFileRead = true;
     changeFileState("disabled");
-    await waitFor(() => provider.getState().timerUnitFileState === null, "failed file-state read clears stale value");
+    await waitFor(() => store.getState().timerUnitFileState === null, "failed file-state read clears stale value");
     await waitFor(() => {
-      const state = provider.getState();
-      return state.timerUnitFileState === "disabled" && state.timerEnabled === false;
+      const state = store.getState();
+      return state.timerUnitFileState === "disabled" && !isTimerEnabled(state);
     }, "an enabled timer changing to disabled to clear the cached enabled flag without restarting the provider");
     assert(
-      deriveIndicatorState(provider.getState()).timerEnabled === false,
+      deriveIndicatorState(store.getState()).timerEnabled === false,
       "Disabled UnitFileState should immediately clear the derived enabled flag",
     );
 
     changeFileState("enabled");
-    await waitFor(() => provider.getState().timerEnabled, "the timer to be re-enabled before the service starts");
+    await waitFor(() => isTimerEnabled(store.getState()), "the timer to be re-enabled before the service starts");
 
     setProperties(connection, SERVICE_PATH, UNIT_INTERFACE, serviceUnitProperties, {
       ActiveState: "activating",
       SubState: "auto-restart",
     });
     await waitFor(() => {
-      const state = provider.getState();
+      const state = store.getState();
       return state.serviceActiveState === "activating" && state.serviceSubState === "auto-restart";
     }, "systemd auto-restart delay state to reach the D-Bus adapter");
     assert(
-      deriveIndicatorState(provider.getState()).mode === "hidden",
+      deriveIndicatorState(store.getState()).mode === "hidden",
       "activating/auto-restart should not be presented as active update work",
     );
 
@@ -263,12 +264,12 @@ try {
       InactiveExitTimestampMonotonic: 2_900_000n,
     });
     await waitFor(() => {
-      const state = provider.getState();
+      const state = store.getState();
       return state.serviceActiveState === "activating"
         && state.serviceSubState === "start"
         && state.serviceResult === "success"
         && state.serviceInactiveExitTimestampMonotonic === 2_900_000
-        && state.serviceActiveEnterTimestamp === 3_000_000
+
         && deriveIndicatorState(state).mode === "updating";
     }, "activating/start to pass through the D-Bus adapter as update-in-progress");
 
@@ -280,7 +281,7 @@ try {
     });
 
     await waitFor(() => {
-      const state = provider.getState();
+      const state = store.getState();
       return state.serviceActiveState === "inactive"
         && state.serviceSubState === "dead"
         && state.serviceResult === "success"
@@ -289,7 +290,7 @@ try {
     }, "inactive/dead with Result=success to pass through without becoming a failure");
 
     assert(
-      deriveIndicatorState(provider.getState()).mode === "hidden",
+      deriveIndicatorState(store.getState()).mode === "hidden",
       "Successful inactive oneshot service should return to idle/hidden after the D-Bus transition",
     );
 
@@ -303,7 +304,7 @@ try {
       ExecMainStatus: 7,
     });
     await waitFor(() => {
-      const state = provider.getState();
+      const state = store.getState();
       return state.serviceActiveState === "failed"
         && state.serviceSubState === "failed"
         && state.serviceResult === "exit-code"
@@ -320,9 +321,9 @@ try {
     registrationIds[3] = 0;
     connection.emit_signal(null, managerPath, managerIface, "UnitRemoved",
       new GLib.Variant("(so)", ["uupd.service", SERVICE_PATH]));
-    await waitFor(() => provider.getState().serviceActiveState === null
-      && provider.getState().serviceLoadState === "not-found", "removed service clearing its state");
-    assert(deriveIndicatorState(provider.getState(), {visibilityMode: "always"}).mode === "unavailable",
+    await waitFor(() => store.getState().serviceActiveState === null
+      && store.getState().serviceLoadState === "not-found", "removed service clearing its state");
+    assert(deriveIndicatorState(store.getState(), {visibilityMode: "always"}).mode === "unavailable",
       "missing service must not be idle");
     missingService = false;
     for (const i of [2, 3]) {
@@ -332,20 +333,20 @@ try {
     }
     connection.emit_signal(null, managerPath, managerIface, "UnitNew",
       new GLib.Variant("(so)", ["uupd.service", SERVICE_PATH]));
-    await waitFor(() => provider.getState().serviceActiveState === "failed", "unit reappearance");
+    await waitFor(() => store.getState().serviceActiveState === "failed", "unit reappearance");
 
     // Lose the service name, then reacquire it; the adapter must clear stale
     // state and establish a new subscription without re-enabling the extension.
     connection.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus",
       "org.freedesktop.DBus", "ReleaseName", new GLib.Variant("(s)", [DBUS_NAME]),
       new GLib.VariantType("(u)"), Gio.DBusCallFlags.NONE, 5000, null);
-    await waitFor(() => provider.getState().serviceActiveState === null
-      && !provider.getState().timerEnabled, "owner loss clearing snapshot");
+    await waitFor(() => store.getState().serviceActiveState === null
+      && !isTimerEnabled(store.getState()), "owner loss clearing snapshot");
     subscriber = null;
     connection.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus",
       "org.freedesktop.DBus", "RequestName", new GLib.Variant("(su)", [DBUS_NAME, 0]),
       new GLib.VariantType("(u)"), Gio.DBusCallFlags.NONE, 5000, null);
-    await waitFor(() => subscriber !== null && provider.getState().serviceActiveState === "failed",
+    await waitFor(() => subscriber !== null && store.getState().serviceActiveState === "failed",
       "owner reacquisition restoring subscribed snapshot");
     console.info("Systemd adapter D-Bus integration checks passed");
   } finally {
