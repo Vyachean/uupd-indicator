@@ -1,5 +1,12 @@
 # Changelog
 
+## v4 — In development
+
+- Show observed current and next-boot deployment versions when the source provides them; never use a build timestamp as the last update time.
+- Show the timestamp of a verified successful uupd process exit when available.
+- Open extension preferences directly from the indicator menu.
+- Distinguish unknown and failed timer status from healthy idle.
+
 ## v3 — Deployment probe fix
 
 - Prefer the unprivileged rpm-ostree D-Bus deployment API; do not invoke bootc when it returns a conclusive result.

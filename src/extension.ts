@@ -34,6 +34,7 @@ export default class UupdIndicatorExtension extends Extension {
       this._provider = provider;
       this._deploymentCoordinator = createDeploymentStatusCoordinator(store, this._settings);
       this._indicator = new UupdIndicator(0.0, "Uupd Activity Indicator");
+      this._indicator.setOpenPreferences(() => this.openPreferences());
       this._indicator.setDeploymentRefresh(() => this._deploymentCoordinator?.refresh());
       this._indicator.setSettings(this._settings);
       this._indicator.setStateStore(store);

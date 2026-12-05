@@ -2,6 +2,7 @@ import { isServiceActiveOrStarting, isServiceUpdating, isServiceFailed } from ".
 import {
   VISIBILITY_MODE_ALWAYS,
   VISIBILITY_MODE_AUTO,
+  type DeploymentDetails,
   type DeploymentSource,
   type DeploymentStatus,
   type VisibilityMode,
@@ -22,6 +23,7 @@ export interface SystemdState {
   serviceSubState: string | null;
   serviceResult: string | null;
   serviceExecMainStatus: number | null;
+  serviceExecMainExitTimestamp: number | null;
   serviceInactiveEnterTimestamp: number | null;
   serviceInactiveExitTimestampMonotonic: number | null;
 }
@@ -30,12 +32,14 @@ export interface DeploymentUpdate {
   status: DeploymentStatus;
   source: DeploymentSource;
   checkedAt: number | null;
+  details?: DeploymentDetails;
 }
 
 export interface ExtensionState extends SystemdState {
   deploymentStatus: DeploymentStatus;
   deploymentStatusSource: DeploymentSource;
   deploymentStatusCheckedAt: number | null;
+  deploymentDetails: DeploymentDetails;
 }
 
 export interface IndicatorStateOptions {
@@ -64,6 +68,7 @@ export function createSystemdState(): SystemdState {
     serviceSubState: null,
     serviceResult: null,
     serviceExecMainStatus: null,
+    serviceExecMainExitTimestamp: null,
     serviceInactiveEnterTimestamp: null,
     serviceInactiveExitTimestampMonotonic: null,
   };
@@ -75,6 +80,7 @@ export function createInitialState(): ExtensionState {
     deploymentStatus: "unknown",
     deploymentStatusSource: null,
     deploymentStatusCheckedAt: null,
+    deploymentDetails: { currentVersion: null, pendingVersion: null, pendingId: null },
   };
 }
 
@@ -88,7 +94,7 @@ export class IndicatorStateStore {
   private readonly listeners = new Set<() => void>();
 
   getState(): ExtensionState {
-    return { ...this.state };
+    return { ...this.state, deploymentDetails: { ...this.state.deploymentDetails } };
   }
 
   subscribe(callback: () => void): () => void {
@@ -108,11 +114,13 @@ export class IndicatorStateStore {
     this.notify();
   }
 
-  updateDeploymentStatus({ status, source, checkedAt }: DeploymentUpdate): void {
+  updateDeploymentStatus({ status, source, checkedAt, details }: DeploymentUpdate): void {
+    const deploymentDetails = details ?? { currentVersion: null, pendingVersion: null, pendingId: null };
     const changed = status !== this.state.deploymentStatus
       || source !== this.state.deploymentStatusSource
+      || JSON.stringify(deploymentDetails) !== JSON.stringify(this.state.deploymentDetails)
       || (status === "reboot-required" && checkedAt !== this.state.deploymentStatusCheckedAt);
-    this.state = { ...this.state, deploymentStatus: status, deploymentStatusSource: source, deploymentStatusCheckedAt: checkedAt };
+    this.state = { ...this.state, deploymentStatus: status, deploymentStatusSource: source, deploymentStatusCheckedAt: checkedAt, deploymentDetails };
     if (changed)
       this.notify();
   }
@@ -124,6 +132,14 @@ export class IndicatorStateStore {
 }
 
 export { isServiceActiveOrStarting, isServiceUpdating, isServiceFailed };
+
+/** A successful process exit is not evidence that a new OS deployment was installed. */
+export function lastSuccessfulRun(state: SystemdState): number | null {
+  const exitedAt = state.serviceExecMainExitTimestamp;
+  return state.serviceActiveState === "inactive" && state.serviceResult === "success"
+    && state.serviceExecMainStatus === 0 && exitedAt !== null && exitedAt > 0
+    ? exitedAt : null;
+}
 
 function getServiceStateIconName(mode: IndicatorMode): string {
   switch (mode) {
@@ -172,7 +188,7 @@ export function deriveIndicatorState(
   } else if (visibilityMode === VISIBILITY_MODE_ALWAYS) {
     if (state.timerLoadState === "not-found" || state.serviceLoadState === "not-found")
       mode = "unavailable";
-    else if (!state.timerUnitFileState || !serviceActiveState)
+    else if (!state.timerUnitFileState || !serviceActiveState || (timerEnabled && !state.timerActiveState))
       mode = "unknown";
     else if (!timerEnabled)
       mode = "disabled";
