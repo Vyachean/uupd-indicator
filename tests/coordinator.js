@@ -1,4 +1,6 @@
+import GLib from "gi://GLib";
 import {
+  hasDeploymentChange,
   createDeploymentStatusCoordinator,
 } from "../dist/uupd-indicator@vyachean.github.io/lib/deploymentStatusCoordinator.js";
 import {
@@ -45,6 +47,7 @@ function createProvider(initialActiveState = "inactive") {
   const provider = createProvider();
   const settings = createFallbackSettings();
   const coordinator = createDeploymentStatusCoordinator(provider, settings, {
+    minCheckIntervalMs: 0,
     checkDeploymentStatus: () => {
       checkCount++;
       return Promise.resolve({ status: "clean", source: "bootc", checkedAt: checkCount });
@@ -77,6 +80,7 @@ function createProvider(initialActiveState = "inactive") {
   const provider = createProvider();
   const settings = createFallbackSettings();
   const coordinator = createDeploymentStatusCoordinator(provider, settings, {
+    minCheckIntervalMs: 0,
     checkDeploymentStatus: mockCheck,
   });
 
@@ -103,6 +107,7 @@ function createProvider(initialActiveState = "inactive") {
   const provider = createProvider();
   const settings = createFallbackSettings();
   const coordinator = createDeploymentStatusCoordinator(provider, settings, {
+    minCheckIntervalMs: 0,
     checkDeploymentStatus: mockCheck,
   });
 
@@ -144,6 +149,7 @@ function createProvider(initialActiveState = "inactive") {
   const provider = createProvider();
   const settings = createFallbackSettings();
   const coordinator = createDeploymentStatusCoordinator(provider, settings, {
+    minCheckIntervalMs: 0,
     checkDeploymentStatus: mockCheck,
   });
 
@@ -180,6 +186,7 @@ function createProvider(initialActiveState = "inactive") {
   const provider = createProvider();
   const settings = createFallbackSettings();
   const coordinator = createDeploymentStatusCoordinator(provider, settings, {
+    minCheckIntervalMs: 0,
     checkDeploymentStatus: mockCheck,
   });
 
@@ -215,6 +222,7 @@ function createProvider(initialActiveState = "inactive") {
   const provider = createProvider();
   const settings = createFallbackSettings();
   const coordinator = createDeploymentStatusCoordinator(provider, settings, {
+    minCheckIntervalMs: 0,
     checkDeploymentStatus: mockCheck,
   });
 
@@ -251,6 +259,7 @@ function createProvider(initialActiveState = "inactive") {
   settings.setShowRebootRequired(false);
 
   const coordinator = createDeploymentStatusCoordinator(provider, settings, {
+    minCheckIntervalMs: 0,
     checkDeploymentStatus: mockCheck,
   });
 
@@ -272,6 +281,7 @@ function createProvider(initialActiveState = "inactive") {
   const provider = createProvider();
   const settings = createFallbackSettings();
   const coordinator = createDeploymentStatusCoordinator(provider, settings, {
+    minCheckIntervalMs: 0,
     checkDeploymentStatus: mockCheck,
   });
 
@@ -303,6 +313,7 @@ function createProvider(initialActiveState = "inactive") {
   const provider = createProvider();
   const settings = createFallbackSettings();
   const coordinator = createDeploymentStatusCoordinator(provider, settings, {
+    minCheckIntervalMs: 0,
     checkDeploymentStatus: mockCheck,
   });
 
@@ -323,6 +334,7 @@ function createProvider(initialActiveState = "inactive") {
   });
 
   const coordinator = createDeploymentStatusCoordinator(provider, settings, {
+    minCheckIntervalMs: 0,
     checkDeploymentStatus: mockCheck,
   });
 
@@ -331,4 +343,32 @@ function createProvider(initialActiveState = "inactive") {
 
   const nonUnknown = provider.getDeploymentUpdates().filter(u => u.status !== "unknown");
   assert(nonUnknown.length === 0, "Destroyed coordinator should not apply cancelled check results");
+}
+
+ // Verify only relevant property changes are considered.
+{
+  const signal = (changed, invalidated = []) =>
+    new GLib.Variant("(sa{sv}as)", ["org.projectatomic.rpmostree1.Sysroot", changed, invalidated]);
+  assert(!hasDeploymentChange(signal({ ActiveTransaction: new GLib.Variant("s", "") })), "Unrelated property must not trigger");
+  assert(hasDeploymentChange(signal({ Deployments: new GLib.Variant("aa{sv}", []) })), "Changed deployments must trigger");
+  assert(hasDeploymentChange(signal({}, ["Deployments"])), "Invalidated deployments must trigger");
+  assert(!hasDeploymentChange(signal({}, ["ActiveTransaction"])), "Unrelated invalidation must not trigger");
+}
+{
+  let count = 0;
+  const provider = createProvider();
+  const settings = createFallbackSettings();
+  const coordinator = createDeploymentStatusCoordinator(provider, settings, {
+    minCheckIntervalMs: 100,
+    checkDeploymentStatus: async () => ({ status: "clean", source: "rpm-ostree", checkedAt: ++count }),
+  });
+  await flushMicrotasks();
+  for (let i = 0; i < 20; i++) coordinator.refresh();
+  assert(count === 1, "Rapid refresh requests must not start immediate probes");
+  await new Promise(resolve => setTimeout(resolve, 180));
+  assert(count === 2, "Burst should collapse into exactly one trailing probe");
+  coordinator.refresh();
+  coordinator.destroy();
+  await new Promise(resolve => setTimeout(resolve, 180));
+  assert(count === 2, "Destroy must cancel scheduled refresh");
 }
