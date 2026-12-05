@@ -119,10 +119,11 @@ export function* run() {
   const extension = getExtension();
   assert(extension, "Could not locate the enabled extension instance");
   const provider = extension._provider;
+  const store = extension._state;
   const settings = extension._settings;
   const coordinator = extension._deploymentCoordinator;
-  assert(provider && typeof provider._setState === "function", "Extension provider does not expose its state update seam");
-  assert(settings && typeof settings.setVisibilityMode === "function", "Extension settings facade is unavailable");
+  assert(store && typeof store.setSystemdState === "function", "Extension state store is unavailable");
+  assert(settings && typeof settings.set_string === "function", "Native extension settings are unavailable");
   assert(coordinator && typeof coordinator.destroy === "function", "Deployment coordinator was not initialized");
 
   // Stop background D-Bus and deployment-status updates so assertions only observe
@@ -131,23 +132,26 @@ export function* run() {
   extension._deploymentCoordinator = null;
   provider.destroy();
 
-  const setState = nextState => provider._setState(nextState);
-  const setVisibilityMode = mode => settings.setVisibilityMode(mode);
-  const setShowRebootRequired = enabled => settings.setShowRebootRequired(enabled);
+  const setState = ({ deploymentStatus = "unknown", ...systemd }) => {
+    store.setSystemdState(systemd);
+    store.updateDeploymentStatus({ status: deploymentStatus, source: null, checkedAt: null });
+  };
+  const setVisibilityMode = mode => settings.set_string("visibility-mode", mode);
+  const setShowRebootRequired = enabled => settings.set_boolean("show-reboot-required", enabled);
 
   setVisibilityMode(VISIBILITY_AUTO);
   setShowRebootRequired(true);
   setState({
-    timerEnabled: false,
-    serviceState: "active",
+
+
     serviceActiveState: "active",
   });
   yield Scripting.waitLeisure();
   assertIndicatorVisibility(false, "Indicator should be hidden when timer is disabled and service is active");
 
   setState({
-    timerEnabled: true,
-    serviceState: "active",
+
+
     serviceActiveState: "active",
     timerUnitFileState: "enabled",
   });
@@ -159,8 +163,8 @@ export function* run() {
   yield* exerciseAnimationPreferences(new Gio.Settings({ schema_id: "org.gnome.desktop.interface" }));
 
   setState({
-    timerEnabled: false,
-    serviceState: "active",
+
+
     serviceActiveState: "active",
     timerUnitFileState: "static",
   });
@@ -168,8 +172,8 @@ export function* run() {
   assertIndicatorVisibility(false, "Indicator should not treat a static timer unit as updating without an explicit enabled fallback");
 
   setState({
-    timerEnabled: true,
-    serviceState: "activating",
+
+
     serviceActiveState: "activating",
     timerUnitFileState: "enabled",
   });
@@ -178,9 +182,9 @@ export function* run() {
   assertPulsing(true, "Indicator should pulse when service is activating");
 
   setState({
-    timerEnabled: true,
+
     deploymentStatus: "reboot-required",
-    serviceState: "active",
+
     serviceActiveState: "active",
     timerUnitFileState: "enabled",
   });
@@ -190,8 +194,8 @@ export function* run() {
   assertIconName("folder-download-symbolic", "Updating should keep the download icon when reboot-required is also present");
 
   setState({
-    timerEnabled: true,
-    serviceState: "inactive",
+
+
     serviceActiveState: "inactive",
     timerUnitFileState: "enabled",
     deploymentStatus: "reboot-required",
@@ -207,8 +211,8 @@ export function* run() {
 
   setShowRebootRequired(true);
   setState({
-    timerEnabled: true,
-    serviceState: "failed",
+
+
     serviceActiveState: "failed",
     serviceResult: "exit-code",
     serviceExecMainStatus: 7,
@@ -221,8 +225,8 @@ export function* run() {
   assertIconName("dialog-warning-symbolic", "Failed state should have priority over reboot-required");
 
   setState({
-    timerEnabled: true,
-    serviceState: "inactive",
+
+
     serviceActiveState: "inactive",
     timerUnitFileState: "enabled",
   });
@@ -231,8 +235,8 @@ export function* run() {
   assertPulsing(false, "Indicator should stop pulsing when service is inactive");
 
   setState({
-    timerEnabled: true,
-    serviceState: "failed",
+
+
     serviceActiveState: "failed",
     serviceResult: "exit-code",
     serviceExecMainStatus: 1,
@@ -249,8 +253,8 @@ export function* run() {
   assertIndicatorVisibility(false, "Indicator should hide failed state after dismiss for the current session");
 
   setState({
-    timerEnabled: true,
-    serviceState: "inactive",
+
+
     serviceActiveState: "inactive",
     timerUnitFileState: "enabled",
   });
@@ -258,8 +262,8 @@ export function* run() {
   assertIndicatorVisibility(false, "Indicator should remain hidden after a non-failed state change");
 
   setState({
-    timerEnabled: true,
-    serviceState: "failed",
+
+
     serviceActiveState: "failed",
     serviceResult: "exit-code",
     serviceExecMainStatus: 2,
@@ -269,8 +273,8 @@ export function* run() {
   assertIndicatorVisibility(true, "Indicator should surface failure again after service state changes and fails again");
 
   setState({
-    timerEnabled: true,
-    serviceState: null,
+
+
     serviceActiveState: null,
     timerUnitFileState: "enabled",
   });
@@ -280,9 +284,9 @@ export function* run() {
   setVisibilityMode(VISIBILITY_ALWAYS);
   setShowRebootRequired(false);
   setState({
-    timerEnabled: true,
+
     deploymentStatus: "reboot-required",
-    serviceState: "inactive",
+
     serviceActiveState: "inactive",
     timerUnitFileState: "enabled",
   });
@@ -293,9 +297,9 @@ export function* run() {
 
   setShowRebootRequired(true);
   setState({
-    timerEnabled: true,
+
     deploymentStatus: "reboot-required",
-    serviceState: "inactive",
+
     serviceActiveState: "inactive",
     timerUnitFileState: "enabled",
   });
@@ -305,8 +309,8 @@ export function* run() {
   assertIconName("system-reboot-symbolic", "Always mode should use the reboot icon when restart is required");
 
   setState({
-    timerEnabled: true,
-    serviceState: "inactive",
+
+
     serviceActiveState: "inactive",
     timerUnitFileState: "enabled",
   });
@@ -316,8 +320,8 @@ export function* run() {
   assertIconName("view-refresh-symbolic", "Indicator should use the neutral idle icon in always mode");
 
   setState({
-    timerEnabled: false,
-    serviceState: "inactive",
+
+
     serviceActiveState: "inactive",
     timerUnitFileState: "disabled",
   });
@@ -326,8 +330,8 @@ export function* run() {
   assertPulsing(false, "Indicator should not pulse when automatic updates are disabled");
 
   setState({
-    timerEnabled: true,
-    serviceState: "active",
+
+
     serviceActiveState: "active",
     timerUnitFileState: "enabled",
   });
@@ -336,8 +340,8 @@ export function* run() {
   assertPulsing(true, "Indicator should pulse while updating in always mode");
 
   setState({
-    timerEnabled: true,
-    serviceState: "activating",
+
+
     serviceActiveState: "activating",
     timerUnitFileState: "enabled",
   });
@@ -346,8 +350,8 @@ export function* run() {
   assertPulsing(true, "Indicator should pulse while activating in always mode");
 
   setState({
-    timerEnabled: true,
-    serviceState: "failed",
+
+
     serviceActiveState: "failed",
     serviceResult: "exit-code",
     serviceExecMainStatus: 3,
@@ -365,8 +369,8 @@ export function* run() {
   assertIconName("view-refresh-symbolic", "Dismiss in always mode should clear the warning icon back to idle");
 
   setState({
-    timerEnabled: true,
-    serviceState: null,
+
+
     serviceActiveState: null,
     timerUnitFileState: null,
   });
