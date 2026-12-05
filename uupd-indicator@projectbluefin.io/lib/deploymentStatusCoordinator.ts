@@ -9,7 +9,7 @@ import {
   type BootcRetryState,
   type DeploymentCheckResult,
 } from "./deploymentStatusProvider.js";
-import type { DeploymentUpdate, StateProviderLike } from "./systemdProvider.js";
+import type { DeploymentUpdate, IndicatorStateStore } from "./state.js";
 
 export interface DeploymentStatusCoordinatorOptions {
   checkDeploymentStatus?: (cancellable: Cancellable) => Promise<DeploymentCheckResult>;
@@ -22,9 +22,9 @@ export function hasDeploymentChange(parameters: GLib.Variant): boolean {
     || parameters.get_child_value(2).get_strv().includes("Deployments");
 }
 
-function clearDeploymentStatus(provider: StateProviderLike): void {
+function clearDeploymentStatus(store: IndicatorStateStore): void {
   const result: DeploymentUpdate = { status: "unknown", source: null, checkedAt: null };
-  provider.updateDeploymentStatus(result);
+  store.updateDeploymentStatus(result);
 }
 
 function getErrorMessage(error: unknown): string {
@@ -32,12 +32,11 @@ function getErrorMessage(error: unknown): string {
 }
 
 export function createDeploymentStatusCoordinator(
-  provider: StateProviderLike,
+  store: IndicatorStateStore,
   settings: SettingsFacade,
   { checkDeploymentStatus, minCheckIntervalMs = 5_000 }: DeploymentStatusCoordinatorOptions = {},
 ): { destroy(): void; refresh(): void } {
   let destroyed = false;
-  let checking = false;
   let pendingCheck = false;
   let refreshSourceId = 0;
   let nextCheckAt = 0;
@@ -64,7 +63,7 @@ export function createDeploymentStatusCoordinator(
   async function check(): Promise<void> {
     if (destroyed || !getShowRebootRequired(settings))
       return;
-    if (checking) {
+    if (activeCancellable) {
       pendingCheck = true;
       return;
     }
@@ -81,9 +80,7 @@ export function createDeploymentStatusCoordinator(
     }
     cancelScheduledRefresh();
     nextCheckAt = GLib.get_monotonic_time() + minCheckIntervalMs * 1000;
-    checking = true;
     const cancellable = new Gio.Cancellable();
-    activeCancellable?.cancel();
     activeCancellable = cancellable;
 
     try {
@@ -91,16 +88,15 @@ export function createDeploymentStatusCoordinator(
       if (isCurrentCheck(cancellable)
           && !cancellable.is_cancelled()
           && getShowRebootRequired(settings))
-        provider.updateDeploymentStatus(result);
+        store.updateDeploymentStatus(result);
     } catch (error: unknown) {
       if (!cancellable.is_cancelled() && isCurrentCheck(cancellable)) {
-        clearDeploymentStatus(provider);
+        clearDeploymentStatus(store);
         console.warn(`[uupd-indicator] Deployment status check error: ${getErrorMessage(error)}`);
       }
     } finally {
       if (activeCancellable === cancellable)
         activeCancellable = null;
-      checking = false;
       if (pendingCheck) {
         pendingCheck = false;
         void check();
@@ -108,16 +104,16 @@ export function createDeploymentStatusCoordinator(
     }
   }
 
-  const stateSignalId = provider.connect("state-changed", () => {
-    const state = provider.getState();
-    const serviceBusy = isServiceActiveOrStarting(state.serviceActiveState ?? state.serviceState ?? null);
+  const unsubscribe = store.subscribe(() => {
+    const state = store.getState();
+    const serviceBusy = isServiceActiveOrStarting(state.serviceActiveState);
     if (prevServiceBusy && !serviceBusy)
       void check();
     prevServiceBusy = serviceBusy;
   });
 
   const settingsSignalId = settings.connect(`changed::${SHOW_REBOOT_REQUIRED_KEY}`, () => {
-    clearDeploymentStatus(provider);
+    clearDeploymentStatus(store);
     if (getShowRebootRequired(settings)) {
       void check();
     } else {
@@ -170,7 +166,7 @@ export function createDeploymentStatusCoordinator(
       deploymentSignalId = 0;
       sleepSignalId = 0;
       sleepBus = null;
-      provider.disconnect(stateSignalId);
+      unsubscribe();
       if (settingsSignalId)
         settings.disconnect(settingsSignalId);
     },
