@@ -84,8 +84,11 @@ function waitFor(predicate, description, timeoutMs = 5000) {
   });
 }
 
+const reads = { timer: 0, service: 0 };
 function makePropertyGetter(properties) {
   return (_connection, _sender, _path, _interfaceName, propertyName) => {
+    if (_path === TIMER_PATH) reads.timer++;
+    else if (_path === SERVICE_PATH) reads.service++;
     const value = properties.get(propertyName);
     if (value === undefined)
       throw new Error(`No mock systemd property named ${propertyName}`);
@@ -244,6 +247,8 @@ try {
     changeFileState("enabled");
     await waitFor(() => isTimerEnabled(store.getState()), "the timer to be re-enabled before the service starts");
 
+    const timerReadsBefore = reads.timer;
+    const serviceReadsBefore = reads.service;
     setProperties(connection, SERVICE_PATH, UNIT_INTERFACE, serviceUnitProperties, {
       ActiveState: "activating",
       SubState: "auto-restart",
@@ -252,6 +257,7 @@ try {
       const state = store.getState();
       return state.serviceActiveState === "activating" && state.serviceSubState === "auto-restart";
     }, "systemd auto-restart delay state to reach the D-Bus adapter");
+    assert(reads.timer === timerReadsBefore && reads.service > serviceReadsBefore, "A service-only event must not query timer properties");
     assert(
       deriveIndicatorState(store.getState()).mode === "hidden",
       "activating/auto-restart should not be presented as active update work",

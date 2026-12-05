@@ -49,13 +49,7 @@ export interface DerivedIndicatorState {
   visible: boolean;
   pulsing: boolean;
   timerEnabled: boolean;
-  serviceActiveState: string | null;
-  deploymentStatus: DeploymentStatus;
   serviceFailed: boolean;
-  serviceUpdating: boolean;
-  rebootRequired: boolean;
-  showRebootRequired: boolean;
-  visibilityMode: VisibilityMode;
   iconName: string;
 }
 
@@ -191,13 +185,7 @@ export function deriveIndicatorState(
     visible: mode !== "hidden",
     pulsing: mode === "updating",
     timerEnabled,
-    serviceActiveState,
-    deploymentStatus,
     serviceFailed,
-    serviceUpdating,
-    rebootRequired,
-    showRebootRequired,
-    visibilityMode,
     iconName: getServiceStateIconName(mode),
   };
 }

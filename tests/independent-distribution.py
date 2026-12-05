@@ -122,6 +122,19 @@ printf '200\\n'
         self.local(ok=False)
         self.assertFalse(self.target.exists())
 
+    def test_module_inventory_is_not_hardcoded(self):
+        out = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(DATA)) as old, zipfile.ZipFile(out, "w") as new:
+            for info in old.infolist():
+                name = info.filename.replace("lib/systemdProvider.js", "lib/systemdReader.js")
+                data = old.read(info)
+                if info.filename.endswith(".js"):
+                    data = data.replace(b"systemdProvider.js", b"systemdReader.js")
+                new.writestr(name, data)
+        self.local(out.getvalue())
+        self.assertTrue((self.target / "lib/systemdReader.js").is_file())
+        self.assertFalse((self.target / "lib/systemdProvider.js").exists())
+
     def test_failure_recovery(self):
         self.local()
         self.state.write_text(UUID + "\n")

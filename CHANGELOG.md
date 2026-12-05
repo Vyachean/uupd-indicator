@@ -8,7 +8,8 @@
 - Add regression tests for backend priority, privilege errors, fallback, cancellation and refresh bursts.
 - Own systemd and deployment observations in a shared plain state store, remove duplicate observed/derived values and use native GSettings.
 - Refresh only the affected systemd unit; avoid idle deployment timestamp redraws and update only elapsed time during menu ticks.
-- Reuse the same verified installation transaction for source builds and release ZIPs.
+- Reuse the same verified installation transaction for source builds and release ZIPs; validate relative imports rather than fixed internal module names.
+- Move sources to `src/` without changing the installed UUID, schema or v2-compatible packaged module names.
 
 ## v2 — GNOME Shell 51
 
