@@ -181,95 +181,124 @@ class FakeCancellable {
   }
 }
 
-// --- checkDeploymentStatus: unavailable capabilities and D-Bus fallback ---
+// --- checkDeploymentStatus: priority, unavailable capabilities, backoff and cancellation ---
 {
   const result = await checkDeploymentStatus(null, {
     findProgramInPath: () => null,
     readRpmOstreeDeploymentsFn: async () => { throw new Error("daemon unavailable"); },
-    runCommandOutputFn: async () => { throw new Error("unexpected command"); },
   });
-  assert(result.status === "unknown" && result.source === null,
-    "missing providers must not show a restart prompt");
+  assert(result.status === "unknown" && result.source === null, "No usable provider must stay unknown");
 }
-
 {
   const calls = [];
   const result = await checkDeploymentStatus(null, {
     findProgramInPath: () => "/usr/bin/bootc",
-    async runCommandOutputFn(argv) {
-      calls.push(argv[0]);
-      return JSON.stringify({ status: { booted: null, staged: null } });
+    async runCommandOutputFn() {
+      calls.push("bootc");
+      throw new Error("bootc requires root privileges");
     },
     async readRpmOstreeDeploymentsFn() {
       calls.push("dbus");
-      return { deployments: [{ booted: true }] };
+      return { deployments: [{ booted: true }, { booted: false }] };
     },
   });
-  assert(calls.join(",") === "bootc,dbus", "inapplicable bootc should fall back to D-Bus");
-  assert(result.status === "clean" && result.source === "rpm-ostree", "D-Bus fallback should supply the result");
+  assert(calls.join(",") === "dbus", "Readable D-Bus must completely bypass bootc");
+  assert(result.status === "clean" && result.source === "rpm-ostree", "Booted default plus rollback must be clean");
 }
-
 {
   const calls = [];
-  const parentCancellable = new FakeCancellable();
-  const result = await checkDeploymentStatus(parentCancellable, {
+  const result = await checkDeploymentStatus(null, {
     findProgramInPath: () => "/usr/bin/bootc",
-    async runCommandOutputFn(argv, commandCancellable) {
-      calls.push(argv[0]);
-      commandCancellable.cancel();
-      throw new Error("cancelled");
-    },
     async readRpmOstreeDeploymentsFn() {
       calls.push("dbus");
+      throw new Error("daemon unavailable");
+    },
+    async runCommandOutputFn() {
+      calls.push("bootc");
+      return JSON.stringify({ status: { booted: {}, staged: { image: {} } } });
+    },
+  });
+  assert(calls.join(",") === "dbus,bootc", "Unavailable D-Bus should fall back to bootc");
+  assert(result.status === "reboot-required" && result.source === "bootc", "Fallback retains reboot semantics");
+}
+{
+  const retry = { requiresRoot: false, retryAt: 0 };
+  let count = 0;
+  let dbusAvailable = false;
+  const options = {
+    bootcRetryState: retry,
+    findProgramInPath: () => "/usr/bin/bootc",
+    async readRpmOstreeDeploymentsFn() {
+      if (!dbusAvailable) throw new Error("unavailable");
       return { deployments: [{ booted: false }, { booted: true }] };
     },
-  });
-  assert(!parentCancellable.is_cancelled(), "command timeout must not cancel parent");
-  assert(calls.join(",") === "bootc,dbus", "timed-out bootc should fall back to D-Bus");
-  assert(result.status === "reboot-required" && result.source === "rpm-ostree", "D-Bus staged deployment should require reboot");
+    async runCommandOutputFn() { count++; throw new Error("bootc requires root privileges"); },
+  };
+  assert((await checkDeploymentStatus(null, options)).status === "unknown", "Root-only bootc is unavailable");
+  await checkDeploymentStatus(null, options);
+  assert(count === 1 && retry.requiresRoot, "Do not rerun root-only bootc during this coordinator lifetime");
+  dbusAvailable = true;
+  assert((await checkDeploymentStatus(null, options)).status === "reboot-required", "D-Bus can recover independently");
+  assert(count === 1, "Recovery must not invoke bootc");
 }
-
 {
-  const cancellable = new FakeCancellable();
-  let fallbackStarted = false;
-  const runPromise = checkDeploymentStatus(cancellable, {
+  let count = 0;
+  let time = 100;
+  const parent = new FakeCancellable();
+  const options = {
+    bootcRetryState: { requiresRoot: false, retryAt: 0 },
+    monotonicNow: () => time,
     findProgramInPath: () => "/usr/bin/bootc",
-    async runCommandOutputFn(_argv, commandCancellable) {
-      return new Promise((_resolve, reject) => {
-        commandCancellable.connect(() => reject(new Error("cancelled")));
-      });
+    readRpmOstreeDeploymentsFn: async () => null,
+    async runCommandOutputFn(_argv, child) {
+      count++;
+      if (count === 1) {
+        child.cancel();
+        throw new Error("cancelled");
+      }
+      return JSON.stringify({ status: { booted: {}, staged: null } });
     },
-    async readRpmOstreeDeploymentsFn() {
-      fallbackStarted = true;
-      return null;
-    },
-  });
-  cancellable.cancel();
-  let rejected = false;
-  try {
-    await runPromise;
-  } catch (error) {
-    rejected = error.message === "cancelled";
-  }
-  assert(rejected && !fallbackStarted, "cancelled bootc probe must not start D-Bus fallback");
+  };
+  assert((await checkDeploymentStatus(parent, options)).status === "unknown", "Timeout is unknown, not clean");
+  assert(!parent.is_cancelled(), "Command timeout must not cancel parent");
+  await checkDeploymentStatus(parent, options);
+  assert(count === 1, "Transient failure must be throttled");
+  time += 300_000_000;
+  assert((await checkDeploymentStatus(parent, options)).status === "clean", "Retry should recover after cooldown");
+  assert(count === 2, "Only one retry after cooldown");
 }
-
 {
   const cancellable = new FakeCancellable();
   let resolveDbus;
+  let bootcStarted = false;
   const runPromise = checkDeploymentStatus(cancellable, {
-    findProgramInPath: () => null,
+    findProgramInPath: () => "/usr/bin/bootc",
     readRpmOstreeDeploymentsFn: () => new Promise(resolve => { resolveDbus = resolve; }),
+    async runCommandOutputFn() { bootcStarted = true; return ""; },
   });
   cancellable.cancel();
-  resolveDbus({ deployments: [{ booted: false }, { booted: true }] });
+  resolveDbus(null);
   let rejected = false;
-  try {
-    await runPromise;
-  } catch (error) {
-    rejected = error.message === "cancelled";
-  }
-  assert(rejected, "cancelled D-Bus reply must not publish deployment status");
+  try { await runPromise; } catch (error) { rejected = error.message === "cancelled"; }
+  assert(rejected && !bootcStarted, "Cancelled D-Bus probe must not start fallback");
+}
+{
+  const parent = new FakeCancellable();
+  let started;
+  const ready = new Promise(resolve => { started = resolve; });
+  const runPromise = checkDeploymentStatus(parent, {
+    findProgramInPath: () => "/usr/bin/bootc",
+    readRpmOstreeDeploymentsFn: async () => null,
+    runCommandOutputFn: (_argv, child) => new Promise((_resolve, reject) => {
+      child.connect(() => reject(new Error("cancelled")));
+      started();
+    }),
+  });
+  await ready;
+  parent.cancel();
+  let rejected = false;
+  try { await runPromise; } catch (error) { rejected = error.message === "cancelled"; }
+  assert(rejected, "Cancelling parent must cancel running bootc fallback");
 }
 
 // --- runCommandOutput: timeout/cancellation cleanup ---
