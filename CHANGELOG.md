@@ -6,6 +6,9 @@
 - Treat root-only bootc as unavailable for the current extension lifetime and retry transient failures no more often than every five minutes, on demand.
 - Coalesce deployment refreshes to at most one start every five seconds and ignore unrelated Sysroot property changes.
 - Add regression tests for backend priority, privilege errors, fallback, cancellation and refresh bursts.
+- Own systemd and deployment observations in a shared plain state store, remove duplicate observed/derived values and use native GSettings.
+- Refresh only the affected systemd unit; avoid idle deployment timestamp redraws and update only elapsed time during menu ticks.
+- Reuse the same verified installation transaction for source builds and release ZIPs.
 
 ## v2 — GNOME Shell 51
 
