@@ -341,7 +341,7 @@ class FakeCancellable {
     },
     SubprocessFlags: {
       STDOUT_PIPE: 1,
-      STDERR_SILENCE: 2,
+      STDERR_PIPE: 2,
     },
   };
 
@@ -389,6 +389,19 @@ assert(echo !== null, "echo is required by this test");
 assert((await runCommandOutput([echo, "probe"])).trim() === "probe",
   "native communicate_utf8 callback should return stdout");
 
+// Exercise the real stderr path used for the confirmed bootc privilege error.
+{
+  const shell = GLib.find_program_in_path("sh");
+  assert(shell !== null, "sh is required for the privilege-error fixture");
+  let message = "";
+  try {
+    await runCommandOutput([shell, "-c", "printf '%s\\n' 'This command must be executed as the root user' >&2; exit 1"]);
+  } catch (error) {
+    message = error.message;
+  }
+  assert(message === "bootc requires root privileges", "Root-only status must be recognized from actual subprocess stderr");
+}
+
 // Cancelling a running probe removes the timeout immediately, not after
 // its asynchronous completion. This is required when the extension is disabled.
 {
@@ -410,7 +423,7 @@ assert((await runCommandOutput([echo, "probe"])).trim() === "probe",
         return true;
       },
     },
-    gio: { SubprocessFlags: { STDOUT_PIPE: 1, STDERR_SILENCE: 2 } },
+    gio: { SubprocessFlags: { STDOUT_PIPE: 1, STDERR_PIPE: 2 } },
     subprocessFactory() {
       return {
         communicate_utf8_async(_stdin, _cancellable, callback) {
