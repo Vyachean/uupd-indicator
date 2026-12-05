@@ -1,0 +1,46 @@
+name: Dependency candidate (temporary)
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        typescript: ['5', 'latest']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read registry versions and audit existing lockfile
+        run: |
+          node --version
+          npm --version
+          npm outdated --json || test "$?" -eq 1
+          for name in @girs/gjs @girs/gnome-shell oxlint oxlint-tsgolint typescript; do
+            printf '%s: ' "$name"
+            npm view "$name" dist-tags --json
+          done
+          npm audit --json > /tmp/baseline-audit.json || true
+          node -e 'const a = require("/tmp/baseline-audit.json"); console.log("BASELINE_AUDIT " + JSON.stringify(a.metadata?.vulnerabilities ?? a.error ?? a))'
+      - name: Resolve and validate candidate
+        env:
+          TS_VERSION: ${{ matrix.typescript }}
+        run: |
+          npm install --save-dev --save-exact @girs/gjs@5 @girs/gnome-shell@51 oxlint@latest oxlint-tsgolint@latest "typescript@$TS_VERSION"
+          npm ci
+          npm run typecheck
+          npm run lint
+          npm run build
+      - name: Report candidate and vulnerability audit
+        run: |
+          npm audit --json > /tmp/candidate-audit.json || true
+          node -e 'const a = require("/tmp/candidate-audit.json"); console.log("CANDIDATE_AUDIT " + JSON.stringify(a.metadata?.vulnerabilities ?? a.error ?? a))'
+          sed 's/^/CANDIDATE_PACKAGE /' package.json
+          sed 's/^/CANDIDATE_LOCK /' package-lock.json
