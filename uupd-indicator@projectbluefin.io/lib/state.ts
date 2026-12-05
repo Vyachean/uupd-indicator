@@ -102,7 +102,11 @@ export class IndicatorStateStore {
     return () => { this.listeners.delete(callback); };
   }
 
-  setSystemdState(snapshot: SystemdState): void {
+  setSystemdState(snapshot: Partial<SystemdState>): void {
+    this.patchSystemdState({ ...createSystemdState(), ...snapshot });
+  }
+
+  patchSystemdState(snapshot: Partial<SystemdState>): void {
     const next = { ...this.state, ...snapshot };
     if (JSON.stringify(next) === JSON.stringify(this.state))
       return;
