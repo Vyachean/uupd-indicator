@@ -92,14 +92,15 @@ export default class UupdIndicatorPreferences extends ExtensionPreferences {
 
     let releaseCheck: Gio.Cancellable | null = null;
     let cleanedUp = false;
-    checkButton.connect("clicked", () => {
+    const checkRelease = async (): Promise<void> => {
       if (releaseCheck || cleanedUp)
         return;
       const cancellable = new Gio.Cancellable();
       releaseCheck = cancellable;
       checkButton.sensitive = false;
       releaseRow.subtitle = _("Checking…");
-      void checkStableRelease(this.metadata.version, cancellable).then(result => {
+      try {
+        const result = await checkStableRelease(this.metadata.version, cancellable);
         if (cleanedUp || cancellable.is_cancelled())
           return;
         switch (result.status) {
@@ -119,13 +120,14 @@ export default class UupdIndicatorPreferences extends ExtensionPreferences {
           releaseRow.subtitle = _("Unable to check. Try again or open GitHub releases.");
           break;
         }
-      }).finally(() => {
+      } finally {
         if (!cleanedUp) {
           releaseCheck = null;
           checkButton.sensitive = true;
         }
-      });
-    });
+      }
+    };
+    checkButton.connect("clicked", () => { void checkRelease(); });
     const cleanup = (): void => {
       if (cleanedUp)
         return;
