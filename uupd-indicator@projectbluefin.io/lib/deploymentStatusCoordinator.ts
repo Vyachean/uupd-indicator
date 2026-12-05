@@ -2,7 +2,7 @@ import Gio from "gi://Gio";
 import GLib from "gi://GLib";
 
 import { isServiceActiveOrStarting } from "./predicates.js";
-import { getShowRebootRequired, SHOW_REBOOT_REQUIRED_KEY, type SettingsFacade } from "./settings.js";
+import { getShowRebootRequired, SHOW_REBOOT_REQUIRED_KEY } from "./settings.js";
 import {
   checkDeploymentStatus as defaultCheckDeploymentStatus,
   type Cancellable,
@@ -33,7 +33,7 @@ function getErrorMessage(error: unknown): string {
 
 export function createDeploymentStatusCoordinator(
   store: IndicatorStateStore,
-  settings: SettingsFacade,
+  settings: Gio.Settings,
   { checkDeploymentStatus, minCheckIntervalMs = 5_000 }: DeploymentStatusCoordinatorOptions = {},
 ): { destroy(): void; refresh(): void } {
   let destroyed = false;
