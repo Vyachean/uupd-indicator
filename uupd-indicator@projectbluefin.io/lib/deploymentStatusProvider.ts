@@ -91,7 +91,7 @@ export async function runCommandOutput(
           if (!success || typeof output !== "string")
             reject(new Error(`${argv[0]} did not return status output`));
           else
-            resolve({ stdout: output, stderr: (errorOutput as string | null) ?? "" });
+            resolve({ stdout: output, stderr: errorOutput });
         } catch (error: unknown) {
           reject(error);
         }
@@ -102,7 +102,7 @@ export async function runCommandOutput(
       throw createCancellationError();
     if (!subprocess.get_successful()) {
       // Only classify the documented privilege error; do not log arbitrary stderr.
-      if (stderr.includes("This command must be executed as the root user"))
+      if (String(stderr).includes("This command must be executed as the root user"))
         throw new Error("bootc requires root privileges");
       throw new Error(`${argv[0]} failed`);
     }
