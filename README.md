@@ -113,7 +113,7 @@ Log out and back in before installing or enabling the new UUID (GNOME may keep t
 
 ## Source installation and development updates
 
-For development, use GNOME 51, Node.js 22.13+, npm, just, GJS, Python 3 and GNOME extension/schema tooling. This workflow builds from source and is separate from release installation.
+For development, use GNOME 51, Node.js 22.13+, npm, just, GJS, Python 3 and the installation requirements above. The source workflow packages the extension, then delegates local installation, update and uninstall to the same release helper. Run as your desktop user.
 
 ```bash
 git clone https://github.com/Vyachean/uupd-indicator.git
@@ -131,7 +131,7 @@ npm ci
 just update
 ```
 
-`just update` rebuilds and refreshes the installed extension files. It does not update the operating system. To remove the installed copy while keeping the checkout, run `just uninstall`.
+`just update` rebuilds and refreshes the installed extension files, retaining the enabled state and using the same rollback path as a release install. After a new install, log out and back in, then run `just enable`. It does not update the operating system. To remove the installed copy while keeping the checkout, run `just uninstall`.
 
 ## Install a verified CI build
 
@@ -173,7 +173,7 @@ If `gnome-extensions install` reports that `metadata.json` is missing, the outer
 
 ## Development and verification
 
-The extension is written in strict TypeScript and built for GNOME's GJS runtime. The build emits JavaScript into `dist/uupd-indicator@vyachean.github.io`; that generated tree is what packaging and installation use. The extension coordinates systemd state, deployment status, settings, and indicator presentation through separate providers and state/formatting helpers.
+The extension is written in strict TypeScript and built for GNOME's GJS runtime. The build emits JavaScript into `dist/uupd-indicator@vyachean.github.io`; that generated tree is what packaging and installation use. The extension owns a plain state store. The systemd and deployment backends publish independent observations, native GSettings supplies preferences, and pure state derivation drives the indicator. The systemd adapter refreshes only the affected unit for unit-specific events; startup, global unit-file changes and recovery refresh both.
 
 ```bash
 npm ci
