@@ -82,3 +82,19 @@ assert(lastSuccessfulRun(success) === 1234, "Use the actual successful process e
 assert(lastSuccessfulRun({ ...success, serviceResult: "exit-code" }) === null, "Failure must not be reported as successful");
 assert(lastSuccessfulRun({ ...success, serviceExecMainExitTimestamp: 0 }) === null, "Never-run service must not have a timestamp");
 assert(deriveIndicatorState({ ...initial, timerUnitFileState: "enabled", serviceActiveState: "inactive" }, { visibilityMode: "always" }).mode === "unknown", "Unknown runtime timer state is not idle");
+
+const detailStore = new IndicatorStateStore();
+let detailChanges = 0;
+const stopDetails = detailStore.subscribe(() => detailChanges++);
+detailStore.updateDeploymentStatus({ status: "clean", source: "rpm-ostree", checkedAt: 1,
+  details: { currentVersion: "45.1", pendingVersion: null, pendingId: null } });
+const firstDetails = detailChanges;
+detailStore.updateDeploymentStatus({ status: "clean", source: "rpm-ostree", checkedAt: 2,
+  details: { currentVersion: "45.1", pendingVersion: null, pendingId: null } });
+assert(detailChanges === firstDetails, "Identical details with an idle timestamp should not redraw");
+detailStore.updateDeploymentStatus({ status: "clean", source: "rpm-ostree", checkedAt: 3,
+  details: { currentVersion: "45.2", pendingVersion: null, pendingId: null } });
+assert(detailChanges === firstDetails + 1 && detailStore.getState().deploymentDetails.currentVersion === "45.2", "Changed version must redraw");
+detailStore.updateDeploymentStatus({ status: "unknown", source: null, checkedAt: null });
+assert(detailStore.getState().deploymentDetails.currentVersion === null, "Unknown observations must not keep stale versions");
+stopDetails();

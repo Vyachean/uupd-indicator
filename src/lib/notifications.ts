@@ -24,7 +24,8 @@ export function connectUpdateNotifications(
     if (!settings.get_boolean(NOTIFY_EVENTS_KEY))
       return;
 
-    const failedAt = state.serviceExecMainExitTimestamp ?? state.serviceInactiveEnterTimestamp;
+    const exitedAt = state.serviceExecMainExitTimestamp;
+    const failedAt = exitedAt !== null && exitedAt > 0 ? exitedAt : state.serviceInactiveEnterTimestamp;
     if (state.serviceActiveState === "failed" && failedAt !== null && failedAt > 0)
       once(LAST_NOTIFIED_FAILURE_KEY, String(failedAt), "failed");
 
