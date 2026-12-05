@@ -4,6 +4,9 @@ import { VISIBILITY_MODE_ALWAYS, VISIBILITY_MODE_AUTO, type VisibilityMode } fro
 export const SETTINGS_SCHEMA_ID = "org.gnome.shell.extensions.uupd-indicator";
 export const VISIBILITY_MODE_KEY = "visibility-mode";
 export const SHOW_REBOOT_REQUIRED_KEY = "show-reboot-required";
+export const NOTIFY_EVENTS_KEY = "notify-events";
+export const LAST_NOTIFIED_FAILURE_KEY = "last-notified-failure";
+export const LAST_NOTIFIED_DEPLOYMENT_KEY = "last-notified-deployment";
 export { VISIBILITY_MODE_ALWAYS, VISIBILITY_MODE_AUTO };
 
 export function getVisibilityMode(settings: Gio.Settings | null): VisibilityMode {

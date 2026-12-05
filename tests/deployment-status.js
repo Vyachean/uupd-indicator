@@ -3,6 +3,8 @@ import GLib from "gi://GLib";
 import {
   checkDeploymentStatus,
   parseBootcJson,
+  bootcDetails,
+  rpmOstreeDetails,
   parseRpmOstreeJson,
   runCommandOutput,
 } from "../dist/uupd-indicator@vyachean.github.io/lib/deploymentStatusProvider.js";
@@ -463,3 +465,9 @@ assert((await runCommandOutput([echo, "probe"])).trim() === "probe",
   }
   assert(rejected, "cancelled subprocess should reject");
 }
+
+const detailFixture = bootcDetails({ status: { booted: { image: { version: "45.1" } },
+  staged: { image: { version: "45.2", imageDigest: "digest" }, ostree: { checksum: "commit" } } } });
+assert(detailFixture.currentVersion === "45.1" && detailFixture.pendingVersion === "45.2" && detailFixture.pendingId === "commit", "Read bootc observed versions and identity");
+assert(bootcDetails({ status: { booted: {}, staged: { downloadOnly: true, image: { version: "45.2" } } } }).pendingVersion === null, "Download-only image is not the next boot");
+assert(rpmOstreeDetails({ deployments: [{booted: true, version: "45.1"}, {booted: false, version: "old"}] }).pendingVersion === null, "Rollback image is not the pending version");

@@ -36,6 +36,7 @@ const INTERFACE_XML = `
   <interface name="${SERVICE_INTERFACE}">
     <property name="Result" type="s" access="read"/>
     <property name="ExecMainStatus" type="i" access="read"/>
+    <property name="ExecMainExitTimestamp" type="t" access="read"/>
   </interface>
   <interface name="${TIMER_INTERFACE}">
     <property name="NextElapseUSecRealtime" type="t" access="read"/>
@@ -53,6 +54,7 @@ const PROPERTY_TYPES = {
   InactiveExitTimestampMonotonic: "t",
   Result: "s",
   ExecMainStatus: "i",
+  ExecMainExitTimestamp: "t",
   NextElapseUSecRealtime: "t",
   LastTriggerUSec: "t",
 };
@@ -139,6 +141,7 @@ const serviceUnitProperties = new Map([
 const serviceProperties = new Map([
   ["Result", "success"],
   ["ExecMainStatus", 0],
+  ["ExecMainExitTimestamp", 2_500_000n],
 ]);
 
 const registeredObjects = [
@@ -222,6 +225,7 @@ try {
         && state.serviceSubState === "dead"
         && state.serviceResult === "success"
         && state.serviceExecMainStatus === 0
+        && state.serviceExecMainExitTimestamp === 2_500_000
 
         && state.serviceInactiveEnterTimestamp === 500_000;
     }, "the Bluefin baseline Unit, Timer, and Service properties to reach the extension state provider");

@@ -9,6 +9,7 @@ import {
 
 import {
   SETTINGS_SCHEMA_ID,
+  NOTIFY_EVENTS_KEY,
   getVisibilityMode,
   SHOW_REBOOT_REQUIRED_KEY,
   VISIBILITY_MODE_KEY,
@@ -64,8 +65,15 @@ export default class UupdIndicatorPreferences extends ExtensionPreferences {
     });
     settings.bind(SHOW_REBOOT_REQUIRED_KEY, rebootRow, "active", Gio.SettingsBindFlags.DEFAULT);
 
+    const notificationsRow = new Adw.SwitchRow({
+      title: _("System notifications"),
+      subtitle: _("Notify once about an observed update failure or restart requirement."),
+    });
+    settings.bind(NOTIFY_EVENTS_KEY, notificationsRow, "active", Gio.SettingsBindFlags.DEFAULT);
+
     group.add(row);
     group.add(rebootRow);
+    group.add(notificationsRow);
     page.add(group);
     window.add(page);
     let cleanedUp = false;
@@ -76,6 +84,7 @@ export default class UupdIndicatorPreferences extends ExtensionPreferences {
       if (visibilitySettingsChangedId)
         settings.disconnect(visibilitySettingsChangedId);
       Gio.Settings.unbind(rebootRow, "active");
+      Gio.Settings.unbind(notificationsRow, "active");
     };
     window.connect("close-request", cleanup);
     window.connect("destroy", cleanup);

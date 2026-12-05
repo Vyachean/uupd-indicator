@@ -1,5 +1,6 @@
 import {
   createInitialState,
+  lastSuccessfulRun,
   IndicatorStateStore,
   deriveIndicatorState,
   isServiceFailed,
@@ -73,3 +74,11 @@ unsubscribe();
 const after = changes;
 store.updateDeploymentStatus({ status: "reboot-required", source: "rpm-ostree", checkedAt: 3 });
 assert(changes === after, "unsubscribed listener must not receive updates");
+
+assert(lastSuccessfulRun(initial) === null, "Never invent last successful run");
+const success = { ...initial, serviceActiveState: "inactive", serviceResult: "success",
+  serviceExecMainStatus: 0, serviceExecMainExitTimestamp: 1234 };
+assert(lastSuccessfulRun(success) === 1234, "Use the actual successful process exit timestamp");
+assert(lastSuccessfulRun({ ...success, serviceResult: "exit-code" }) === null, "Failure must not be reported as successful");
+assert(lastSuccessfulRun({ ...success, serviceExecMainExitTimestamp: 0 }) === null, "Never-run service must not have a timestamp");
+assert(deriveIndicatorState({ ...initial, timerUnitFileState: "enabled", serviceActiveState: "inactive" }, { visibilityMode: "always" }).mode === "unknown", "Unknown runtime timer state is not idle");

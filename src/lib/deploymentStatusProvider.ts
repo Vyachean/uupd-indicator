@@ -172,7 +172,7 @@ export function rpmOstreeDetails(json: unknown): DeploymentDetails {
   return {
     currentVersion: isRecord(booted) ? safeLabel(booted.version) : null,
     pendingVersion: isRecord(pending) ? safeLabel(pending.version) : null,
-    pendingId: isRecord(pending) ? safeLabel(pending.id) ?? safeLabel(pending.checksum) : null,
+    pendingId: isRecord(pending) ? safeLabel(pending.checksum) ?? safeLabel(pending.id) : null,
   };
 }
 
@@ -185,8 +185,8 @@ export function bootcDetails(json: unknown): DeploymentDetails {
   return {
     currentVersion: isRecord(booted) && isRecord(booted.image) ? safeLabel(booted.image.version) : null,
     pendingVersion: pending && isRecord(pending.image) ? safeLabel(pending.image.version) : null,
-    pendingId: pending && isRecord(pending.ostree) ? safeLabel(pending.ostree.checksum)
-      : pending && isRecord(pending.image) ? safeLabel(pending.image.imageDigest) : null,
+    pendingId: (pending && isRecord(pending.ostree) ? safeLabel(pending.ostree.checksum) : null)
+      ?? (pending && isRecord(pending.image) ? safeLabel(pending.image.imageDigest) : null),
   };
 }
 

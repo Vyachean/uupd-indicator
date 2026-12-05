@@ -132,13 +132,14 @@ export function* run() {
   extension._deploymentCoordinator = null;
   provider.destroy();
 
-  const setState = ({ deploymentStatus = "unknown", ...systemd }) => {
-    store.setSystemdState(systemd);
-    store.updateDeploymentStatus({ status: deploymentStatus, source: null, checkedAt: null });
+  const setState = ({ deploymentStatus = "unknown", details, ...systemd }) => {
+    store.setSystemdState({ timerActiveState: "active", ...systemd });
+    store.updateDeploymentStatus({ status: deploymentStatus, source: null, checkedAt: null, details });
   };
   const setVisibilityMode = mode => settings.set_string("visibility-mode", mode);
   const setShowRebootRequired = enabled => settings.set_boolean("show-reboot-required", enabled);
 
+  settings.set_boolean("notify-events", false);
   setVisibilityMode(VISIBILITY_AUTO);
   setShowRebootRequired(true);
   setState({
@@ -204,6 +205,12 @@ export function* run() {
   assertIndicatorVisibility(true, "Indicator should be visible in auto mode when reboot-required is enabled");
   assertPulsing(false, "Indicator should not pulse for reboot-required");
   assertIconName("system-reboot-symbolic", "Indicator should use the reboot icon when restart is required");
+  store.updateDeploymentStatus({ status: "reboot-required", source: "rpm-ostree", checkedAt: 1,
+    details: {currentVersion: "45.1", pendingVersion: "45.2", pendingId: "new"} });
+  yield Scripting.waitLeisure();
+  assertPopupValueRow("currentVersion", "Current version", "45.1", "Display the booted version");
+  assertPopupValueRow("pendingVersion", "Next boot version", "45.2", "Display the pending version");
+  assert(indicator._preferencesItem.visible, "Preferences action must remain available");
 
   setShowRebootRequired(false);
   yield Scripting.waitLeisure();

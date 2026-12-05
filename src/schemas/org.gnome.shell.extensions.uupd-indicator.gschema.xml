@@ -19,5 +19,18 @@
         Keeps the indicator visible when a system update is staged and a restart is required.
       </description>
     </key>
+    <key name="notify-events" type="b">
+      <default>false</default>
+      <summary>Show system notifications</summary>
+      <description>Notify about failed updates and confirmed restart requirements.</description>
+    </key>
+    <key name="last-notified-failure" type="s">
+      <default>''</default>
+      <summary>Last notified failed service run</summary>
+    </key>
+    <key name="last-notified-deployment" type="s">
+      <default>''</default>
+      <summary>Last notified pending deployment</summary>
+    </key>
   </schema>
 </schemalist>

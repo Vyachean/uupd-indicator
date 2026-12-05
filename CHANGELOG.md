@@ -6,6 +6,7 @@
 - Show the timestamp of a verified successful uupd process exit when available.
 - Open extension preferences directly from the indicator menu.
 - Distinguish unknown and failed timer status from healthy idle.
+- Optional GNOME notifications for observed failure and restart events, deduplicated across extension reloads and logins when event identity is available.
 
 ## v3 — Deployment probe fix
 
