@@ -402,6 +402,19 @@ assert((await runCommandOutput([echo, "probe"])).trim() === "probe",
   assert(message === "bootc requires root privileges", "Root-only status must be recognized from actual subprocess stderr");
 }
 
+// A failed command without stderr remains a generic failure, not a privilege error.
+{
+  const shell = GLib.find_program_in_path("sh");
+  assert(shell !== null, "sh is required for the empty stderr fixture");
+  let message = "";
+  try {
+    await runCommandOutput([shell, "-c", "exit 1"]);
+  } catch (error) {
+    message = error.message;
+  }
+  assert(message === `${shell} failed`, "Empty stderr must preserve the generic failure");
+}
+
 // Cancelling a running probe removes the timeout immediately, not after
 // its asynchronous completion. This is required when the extension is disabled.
 {
