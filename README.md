@@ -61,7 +61,7 @@ The extension reports only states it can observe. In v4, current and next-boot d
 
 The [Layout-aware App Search](https://github.com/Vyachean/gnome-extension-transcode-searchapp) independent distribution is designed to use the same explicit installer commands: `install`, `check`, `update`, `rollback`, `uninstall`, and `recover`. Each project publishes its own inspectable helper, archive and manifest; the helpers do not update themselves or the other extension. Uupd Indicator retains its integer version tags (`vN`).
 
-The primary distribution channel is [GitHub Releases](https://github.com/Vyachean/uupd-indicator/releases). GNOME's EGO updater does not manage this extension. Prereleases require successful CI; promotion to stable additionally requires real Bluefin acceptance of the exact published ZIP.
+The primary distribution channel is [GitHub Releases](https://github.com/Vyachean/uupd-indicator/releases). GNOME's EGO updater does not manage this extension. Prereleases require successful CI. Stable promotion requires maintainer review, successful CI and packaged runtime checks of the exact candidate, and explicit approval of its published ZIP digest. Record available Bluefin host evidence and unobserved scenarios in #15; natural update events and resource measurements are not mandatory release gates.
 
 **Requirements:** compatible GNOME Shell, `gnome-extensions`, Bash, `jq`, `flock`, `unzip`, `sha256sum`, `glib-compile-schemas`, standard GNU coreutils and `curl` (online operations only). No root access, Python, Node.js, compiled updater, or source checkout is needed. The helper is an inspectable text script; download it before executing, never pipe remote content to a shell.
 

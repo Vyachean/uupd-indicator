@@ -1,6 +1,6 @@
 # GNOME Shell 51 verification
 
-The primary runtime target is Bluefin with GNOME Shell 51. Other systems with equivalent uupd integration are compatibility candidates; additional real-host verification is tracked separately in #16. **Real host verification is pending / unverified** until an acceptance run on that host is recorded. Passing source checks or a container smoke test does not establish GNOME Shell 51 host compatibility.
+The primary runtime target is Bluefin with GNOME Shell 51. Other systems with equivalent uupd integration are compatibility candidates; additional real-host verification is tracked separately in #16. **Real host verification is pending / unverified** until an acceptance run on that host is recorded. Passing source checks or a container smoke test does not establish GNOME Shell 51 host compatibility. Stable promotion may be approved after exact-candidate review and passing automated checks without waiting for naturally occurring update events; keep unverified host scenarios open in #15.
 
 ## Check layers
 

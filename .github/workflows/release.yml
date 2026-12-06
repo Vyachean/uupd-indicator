@@ -16,13 +16,13 @@ on:
         options: [prerelease, promote]
         default: prerelease
         required: true
-      host_acceptance:
-        description: Confirm real Bluefin acceptance for this exact revision (#15)
+      review_acceptance:
+        description: Confirm maintainer review and CI of the exact candidate; record host limits in #15
         type: boolean
         required: true
         default: false
       accepted_sha256:
-        description: SHA-256 of the ZIP tested on Bluefin (promotion only)
+        description: SHA-256 of the reviewed published ZIP (promotion only)
         type: string
         required: false
       publish:
@@ -39,10 +39,50 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  resolve:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish)
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.request.outputs.mode }}
+      tag: ${{ steps.request.outputs.tag }}
+      accepted_sha256: ${{ steps.request.outputs.accepted_sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'push'
+        with:
+          persist-credentials: false
+      - name: Resolve approved release request
+        id: request
+        env:
+          MODE: ${{ inputs.mode }}
+          TAG: ${{ inputs.tag }}
+          REVIEW_ACCEPTANCE: ${{ inputs.review_acceptance }}
+          ACCEPTED_SHA256: ${{ inputs.accepted_sha256 }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            request=.github/release-request.json
+            jq -e '.publish == true' "$request" >/dev/null
+            MODE=$(jq -er .mode "$request")
+            TAG=$(jq -er .tag "$request")
+            if [[ "$MODE" == promote ]]; then
+              REVIEW_ACCEPTANCE=$(jq -er '.review_acceptance == true' "$request")
+              ACCEPTED_SHA256=$(jq -er .accepted_sha256 "$request")
+            fi
+          fi
+          [[ "$TAG" =~ ^v[1-9][0-9]*$ ]]
+          case "$MODE" in
+            prerelease) ACCEPTED_SHA256='' ;;
+            promote) [[ "$REVIEW_ACCEPTANCE" == true && "$ACCEPTED_SHA256" =~ ^[a-fA-F0-9]{64}$ ]] ;;
+            *) exit 1 ;;
+          esac
+          printf 'mode=%s\ntag=%s\naccepted_sha256=%s\n' "$MODE" "$TAG" "$ACCEPTED_SHA256" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: resolve
     outputs:
       tag: ${{ steps.release_target.outputs.tag }}
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (inputs.mode == 'prerelease' && inputs.publish))
+    if: needs.resolve.outputs.mode == 'prerelease'
     runs-on: ubuntu-latest
     container:
       image: registry.fedoraproject.org/fedora:45
@@ -59,13 +99,11 @@ jobs:
       - name: Resolve explicitly requested release target
         id: release_target
         env:
-          TAG: ${{ inputs.tag }}
+          TAG: ${{ needs.resolve.outputs.tag }}
         run: |
           set -eu
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
-            TAG=$(jq -er 'select(.mode == "prerelease" and .publish == true) | .tag' .github/release-request.json)
-          else
+          if [ "$GITHUB_EVENT_NAME" != push ]; then
             test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$GITHUB_SHA"
           fi
           printf '%s\n' "$TAG" | grep -Ex 'v[1-9][0-9]*'
@@ -144,7 +182,8 @@ jobs:
           gh release edit "$TAG" --draft=false --prerelease --latest=false
 
   promote:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'promote' && inputs.host_acceptance && inputs.publish
+    needs: resolve
+    if: needs.resolve.outputs.mode == 'promote'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -153,8 +192,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ inputs.tag }}
-          ACCEPTED_SHA256: ${{ inputs.accepted_sha256 }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+          ACCEPTED_SHA256: ${{ needs.resolve.outputs.accepted_sha256 }}
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^v[1-9][0-9]*$ && "$ACCEPTED_SHA256" =~ ^[a-fA-F0-9]{64}$ ]]
