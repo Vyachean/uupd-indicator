@@ -69,8 +69,6 @@ export async function checkStableRelease(
   let stream: Gio.InputStream | null = null;
   try {
     const message = Soup.Message.new("GET", url);
-    if (!message)
-      return { status: "error" };
     message.set_flags(Soup.MessageFlags.NO_REDIRECT);
     message.get_request_headers().replace("Accept", "application/vnd.github+json");
 
@@ -80,13 +78,15 @@ export async function checkStableRelease(
       });
     });
     const code = message.get_status();
-    if (code !== 200)
+    if (code !== Soup.Status.OK)
       return parseReleaseResponse("\n" + String(code), installed);
 
     const input = stream;
     const buffer = new Uint8Array(MAX_RESPONSE_BYTES + 1);
     let length = 0;
     while (length < buffer.length) {
+      // Reads on one GInputStream must be sequential; parallel operations fail with G_IO_ERROR_PENDING.
+      // oxlint-disable-next-line eslint/no-await-in-loop
       const bytes = await new Promise<GLib.Bytes>((resolve, reject) => {
         input.read_bytes_async(Math.min(16384, buffer.length - length),
           GLib.PRIORITY_DEFAULT, request, (_source, result) => {

@@ -21,7 +21,7 @@ export function getShowRebootRequired(settings: Gio.Settings | null): boolean {
 }
 
 export function readLastSuccessfulRun(settings: Gio.Settings): number | null {
-  const value = Number(settings.get_uint64(LAST_SUCCESSFUL_RUN_KEY));
+  const value = settings.get_uint64(LAST_SUCCESSFUL_RUN_KEY);
   return Number.isSafeInteger(value) && value > 0 ? value : null;
 }
 
