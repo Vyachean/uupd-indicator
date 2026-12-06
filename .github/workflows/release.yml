@@ -89,7 +89,7 @@ jobs:
     steps:
       - name: Install GNOME and release tooling
         run: |
-          dnf install -y bash ShellCheck dbus-daemon findutils git glib2 gjs gnome-shell grep gzip gawk jq python3 tar unzip util-linux
+          dnf install -y bash ShellCheck dbus-daemon findutils git glib2 gjs gnome-shell grep gzip gawk jq nodejs npm python3 tar unzip util-linux
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -109,17 +109,10 @@ jobs:
           printf '%s\n' "$TAG" | grep -Ex 'v[1-9][0-9]*'
           test "$TAG" = "v$(jq -r .version src/metadata.json)"
           printf 'tag=%s\n' "$TAG" >> "$GITHUB_OUTPUT"
-      - name: Set up exact Node.js version
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
-          package-manager-cache: false
-
-      - name: Verify exact Node.js and npm versions
-        run: bash scripts/check-toolchain.sh
-
       - name: Required tests
         run: |
+          node --version
+          npm --version
           npm ci
           ./scripts/ci-static.sh
       - name: Packaged GNOME runtime checks

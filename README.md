@@ -115,7 +115,7 @@ Log out and back in before installing or enabling the new UUID (GNOME may keep t
 
 ## Source installation and development updates
 
-For development, use GNOME 51, Node.js and npm at the exact versions declared in `package.json` (`.nvmrc` selects Node), just, GJS, Python 3 and the installation requirements above. Run `bash scripts/check-toolchain.sh` before `npm ci`. CI and release builds use the same pinned Node.js version and verify npm; Fedora/GNOME system packages continue to track maintained Fedora 45 repositories. This pins the JavaScript toolchain, not byte-identical OS/container builds. The source workflow packages the extension, then delegates local installation, update and uninstall to the same release helper. Run as your desktop user.
+For development, use GNOME 51, Node.js 22.13+, npm, just, GJS, Python 3 and the installation requirements above. CI and release builds use the maintained Fedora 45 Node.js/npm packages, record their actual versions, and install locked JavaScript dependencies with `npm ci`. Exact Node.js/npm patch versions are deliberately not pinned so supported security updates can flow through. This provides locked dependencies and repeatable checks, not byte-identical builds. The source workflow packages the extension, then delegates local installation, update and uninstall to the same release helper. Run as your desktop user.
 
 ```bash
 git clone https://github.com/Vyachean/uupd-indicator.git
