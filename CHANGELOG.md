@@ -1,6 +1,6 @@
 # Changelog
 
-## v4 — In development
+## v4 — Test release
 
 - Show uupd activity independently of timer enablement; preserve unknown timer status.
 - Allow promotion of an unchanged tested release from an ancestor of main without moving its tag or rebuilding assets.
