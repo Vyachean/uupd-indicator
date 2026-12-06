@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22.13.0"
+    "node": "22.23.1",
+    "npm": "10.9.8"
   },
   "scripts": {
     "build": "node scripts/build-extension.mjs",

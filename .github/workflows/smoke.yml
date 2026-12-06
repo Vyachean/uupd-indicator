@@ -37,8 +37,6 @@ jobs:
             findutils \
             gnome-shell \
             grep \
-            nodejs \
-            npm \
             python3 \
             tar
 
@@ -48,6 +46,15 @@ jobs:
           [[ "$(gnome-shell --version)" =~ GNOME[[:space:]]Shell[[:space:]]51([.]|$) ]]
           gnome-shell-test-tool --help
           gnome-shell-test-tool --help 2>&1 | grep -F -- "--extension" >/dev/null
+
+      - name: Set up exact Node.js version
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Verify exact Node.js and npm versions
+        run: bash scripts/check-toolchain.sh
 
       - name: Install pinned JavaScript tooling
         run: npm ci

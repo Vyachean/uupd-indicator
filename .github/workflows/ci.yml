@@ -38,8 +38,6 @@ jobs:
             jq \
             unzip \
             util-linux \
-            nodejs \
-            npm \
             python3 \
             tar
 
@@ -50,6 +48,15 @@ jobs:
 
       - name: Trust only the checked-out workspace
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Set up exact Node.js version
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Verify exact Node.js and npm versions
+        run: bash scripts/check-toolchain.sh
 
       - name: Install pinned JavaScript tooling
         run: npm ci
