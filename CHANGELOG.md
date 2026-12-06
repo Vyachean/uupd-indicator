@@ -1,6 +1,6 @@
 # Changelog
 
-## v5 — In development
+## v5 — Test release
 
 - Preserve the previous rollback copy during same-version repair, including recovery after an interrupted repair.
 - Use the same automatic-update timer status wording while idle and updating.
