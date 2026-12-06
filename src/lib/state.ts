@@ -130,7 +130,8 @@ export class IndicatorStateStore {
       || source !== this.state.deploymentStatusSource
       || deploymentDetails.currentVersion !== this.state.deploymentDetails.currentVersion
       || deploymentDetails.pendingVersion !== this.state.deploymentDetails.pendingVersion
-      || deploymentDetails.pendingId !== this.state.deploymentDetails.pendingId;
+      || deploymentDetails.pendingId !== this.state.deploymentDetails.pendingId
+      || (status === "reboot-required" && checkedAt !== this.state.deploymentStatusCheckedAt);
     this.state = { ...this.state, deploymentStatus: status, deploymentStatusSource: source, deploymentStatusCheckedAt: checkedAt, deploymentDetails };
     if (changed)
       this.notify();

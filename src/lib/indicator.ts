@@ -98,6 +98,7 @@ type PopupRows = {
   exitStatus: ValueRow;
   lastRun: ValueRow;
   source: ValueRow;
+  lastChecked: ValueRow;
   currentVersion: ValueRow;
   pendingVersion: ValueRow;
   lastSuccessfulRun: ValueRow;
@@ -189,6 +190,7 @@ export const UupdIndicator = GObject.registerClass(
         exitStatus: createValueRow(),
         lastRun: createValueRow(),
         source: createValueRow(),
+        lastChecked: createValueRow(),
         currentVersion: createValueRow(),
         pendingVersion: createValueRow(),
         lastSuccessfulRun: createValueRow(),
@@ -389,11 +391,13 @@ export const UupdIndicator = GObject.registerClass(
     }
 
     _updateRebootRequiredPopup(state: ExtensionState): void {
-      const { status, source } = this._rows;
+      const { status, source, lastChecked } = this._rows;
 
       this._titleItem.label.text = _("Restart required");
       this._setRowVisible(status, _("Status"), _("Restart required to apply system update"));
       this._setRowVisible(source, _("Source"), state.deploymentStatusSource);
+      this._setRowVisible(lastChecked, _("Last checked"), formatTimestamp(state.deploymentStatusCheckedAt
+        ? state.deploymentStatusCheckedAt * 1000 : null));
     }
 
     _updateUpdatingPopup(state: ExtensionState, derivedState: DerivedIndicatorState): void {

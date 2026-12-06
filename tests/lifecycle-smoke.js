@@ -92,7 +92,7 @@ function checkTeardown(extension, provider, indicator) {
   assert(provider._destroyed, "Disabled provider should be marked destroyed");
   assert(provider._initCancellable === null, "Disabled provider should cancel and release pending proxy initialization");
   assert(provider._signalIds.length === 0 && provider._watchId === 0 && provider._retryId === 0 && provider._bus === null, "Disabled provider should disconnect private bus, signals and retry");
-  assert(extension._disconnectNotifications === null && extension._provider === null && extension._state === null && extension._indicator === null
+  assert(extension._disconnectHistory === null && extension._disconnectNotifications === null && extension._provider === null && extension._state === null && extension._indicator === null
     && extension._deploymentCoordinator === null && extension._settings === null,
   "Extension disable should release its owned provider, coordinator, indicator, and settings");
 }

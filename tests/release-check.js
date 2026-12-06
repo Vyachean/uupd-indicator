@@ -1,5 +1,6 @@
 import Gio from "gi://Gio";
 import GLib from "gi://GLib";
+import Soup from "gi://Soup?version=3.0";
 import { checkStableRelease, parseReleaseResponse } from "../dist/uupd-indicator@vyachean.github.io/lib/releaseCheck.js";
 
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
@@ -16,24 +17,46 @@ assert(parseReleaseResponse("{}\n403", 3).status === "error", "Do not treat rate
 assert(parseReleaseResponse("not json\n200", 3).status === "error", "Reject malformed responses");
 assert(parseReleaseResponse(reply("v4"), null).status === "error", "Unknown installed version");
 
-/* Exercise the real process adapter with a local fake curl. No network. */
-const directory = GLib.dir_make_tmp("uupd-release-check.XXXXXX");
-const path = directory + "/curl";
-const file = Gio.File.new_for_path(path);
-const previousPath = GLib.getenv("PATH");
+
+/* Real Soup transport with a local server. No external network access. */
+const server = new Soup.Server();
+let redirectTargetRequests = 0;
+server.add_handler(null, (_server, message, path) => {
+  if (path === "/redirect") {
+    message.set_redirect(302, "/target");
+    return;
+  }
+  if (path === "/target") redirectTargetRequests++;
+  if (path === "/slow") {
+    message.pause();
+    GLib.timeout_add(GLib.PRIORITY_DEFAULT, 200, () => {
+      message.set_status(200, null);
+      message.unpause();
+      return GLib.SOURCE_REMOVE;
+    });
+    return;
+  }
+  message.set_status(path === "/missing" ? 404 : 200, null);
+  const body = path === "/oversize" ? "x".repeat(262145) : '{"tag_name":"v5","draft":false,"prerelease":false}';
+  message.set_response("application/json", Soup.MemoryUse.COPY, new TextEncoder().encode(body));
+});
+server.listen_local(0, Soup.ServerListenOptions.IPV4_ONLY);
+const base = server.get_uris()[0].to_string().replace(/\/$/, "");
+const request = path => checkStableRelease(4, new Gio.Cancellable(), base + path);
 try {
-  GLib.setenv("PATH", directory, true);
-  assert((await checkStableRelease(4, new Gio.Cancellable())).status === "missing-curl", "Optional curl may be absent");
-  GLib.file_set_contents(path, "#!/bin/sh\n[ \"$#\" = 14 ] || exit 2\n[ \"$1\" = -q ] && [ \"$3\" = --proto ] && [ \"$4\" = =https ] || exit 2\n[ \"${14}\" = https://api.github.com/repos/Vyachean/uupd-indicator/releases/latest ] || exit 2\nprintf '%s\\n%s' '{\"tag_name\":\"v5\",\"draft\":false,\"prerelease\":false}' 200\n");
-  file.set_attribute_uint32("unix::mode", 0o700, Gio.FileQueryInfoFlags.NONE, null);
-  const observed = await checkStableRelease(4, new Gio.Cancellable());
-  assert(observed.status === "available" && observed.version === 5, "Real async command and fixed API target");
-  const cancelled = new Gio.Cancellable();
-  cancelled.cancel();
-  assert((await checkStableRelease(4, cancelled)).status === "error", "Already cancelled lookup does not start");
+  const observed = await request("/ok");
+  assert(observed.status === "available" && observed.version === 5, "Real Soup async transport");
+  assert((await request("/missing")).status === "unavailable", "Handle missing releases");
+  assert((await request("/oversize")).status === "error", "Enforce maximum response size");
+  assert((await request("/redirect")).status === "error" && redirectTargetRequests === 0, "Do not follow redirects");
+  const cancellable = new Gio.Cancellable();
+  const pending = checkStableRelease(4, cancellable, base + "/slow");
+  GLib.timeout_add(GLib.PRIORITY_DEFAULT, 50, () => {
+    cancellable.cancel();
+    return GLib.SOURCE_REMOVE;
+  });
+  assert((await pending).status === "error", "Cancel an in-flight request");
+  await new Promise(resolve => setTimeout(resolve, 250));
 } finally {
-  if (previousPath === null) GLib.unsetenv("PATH");
-  else GLib.setenv("PATH", previousPath, true);
-  if (file.query_exists(null)) file.delete(null);
-  Gio.File.new_for_path(directory).delete(null);
+  server.disconnect();
 }

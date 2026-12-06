@@ -98,3 +98,16 @@ assert(detailChanges === firstDetails + 1 && detailStore.getState().deploymentDe
 detailStore.updateDeploymentStatus({ status: "unknown", source: null, checkedAt: null });
 assert(detailStore.getState().deploymentDetails.currentVersion === null, "Unknown observations must not keep stale versions");
 stopDetails();
+
+const history = new IndicatorStateStore();
+history.setSystemdState(success);
+assert(history.getState().lastSuccessfulRunAt === 1234, "Cache a confirmed successful exit");
+history.patchSystemdState({ serviceActiveState: "activating" });
+assert(history.getState().lastSuccessfulRunAt === 1234, "Retain history during the next run");
+history.setSystemdState({serviceActiveState:"failed",serviceExecMainExitTimestamp:9999,serviceResult:"exit-code",serviceExecMainStatus:1});
+assert(history.getState().lastSuccessfulRunAt === 1234, "A failed run must not replace successful history");
+history.setSystemdState({});
+assert(history.getState().lastSuccessfulRunAt === 1234, "Retain history after a unit unload");
+assert(new IndicatorStateStore(1234).getState().lastSuccessfulRunAt === 1234, "Seed history from settings");
+const failedTimer = deriveIndicatorState({...initial, timerActiveState:"failed",timerUnitFileState:"enabled",serviceActiveState:"inactive"});
+assert(failedTimer.mode === "timer-failed" && failedTimer.visible && failedTimer.iconName === "dialog-warning-symbolic", "Failed timers must be visible in Auto");

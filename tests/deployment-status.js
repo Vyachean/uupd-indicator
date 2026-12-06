@@ -468,6 +468,9 @@ assert((await runCommandOutput([echo, "probe"])).trim() === "probe",
 
 const detailFixture = bootcDetails({ status: { booted: { image: { version: "45.1" } },
   staged: { image: { version: "45.2", imageDigest: "digest" }, ostree: { checksum: "commit" } } } });
-assert(detailFixture.currentVersion === "45.1" && detailFixture.pendingVersion === "45.2" && detailFixture.pendingId === "commit", "Read bootc observed versions and identity");
+assert(detailFixture.currentVersion === "45.1" && detailFixture.pendingVersion === "45.2" && detailFixture.pendingId === "ostree:commit", "Read bootc observed versions and identity");
 assert(bootcDetails({ status: { booted: {}, staged: { downloadOnly: true, image: { version: "45.2" } } } }).pendingVersion === null, "Download-only image is not the next boot");
 assert(rpmOstreeDetails({ deployments: [{booted: true, version: "45.1"}, {booted: false, version: "old"}] }).pendingVersion === null, "Rollback image is not the pending version");
+
+assert(rpmOstreeDetails({ deployments: [{booted:false,checksum:"commit"}, {booted:true}] }).pendingId === detailFixture.pendingId, "Both backends use the same OSTree identity");
+assert(rpmOstreeDetails({ deployments: [{booted:true,version:"bad\u0000version"}] }).currentVersion === null, "Reject control characters in deployment labels");
