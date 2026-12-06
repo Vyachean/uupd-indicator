@@ -111,6 +111,8 @@ jobs:
           printf 'tag=%s\n' "$TAG" >> "$GITHUB_OUTPUT"
       - name: Required tests
         run: |
+          node --version
+          npm --version
           npm ci
           ./scripts/ci-static.sh
       - name: Packaged GNOME runtime checks

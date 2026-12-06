@@ -18,7 +18,6 @@ jobs:
   hosted-fedora-container-probe:
     name: diagnostic / Fedora 45 container smoke
     runs-on: ubuntu-latest
-    continue-on-error: true
     container:
       image: registry.fedoraproject.org/fedora:45
     defaults:
@@ -50,7 +49,10 @@ jobs:
           gnome-shell-test-tool --help 2>&1 | grep -F -- "--extension" >/dev/null
 
       - name: Install pinned JavaScript tooling
-        run: npm ci
+        run: |
+          node --version
+          npm --version
+          npm ci
 
       - name: Apply GNOME test-tool container workaround
         run: |

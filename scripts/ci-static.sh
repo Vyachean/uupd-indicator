@@ -61,6 +61,9 @@ else
   python3 tests/independent-distribution.py
 fi
 
+echo "==> Test host profiler procfs parsing"
+python3 tests/profile-shell.py
+
 echo "==> Test stable promotion policy without publication"
 python3 tests/release-promotion.py
 

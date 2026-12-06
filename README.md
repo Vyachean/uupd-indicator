@@ -1,6 +1,6 @@
 # Uupd Activity Indicator
 
-`uupd-indicator` is a passive GNOME Shell extension for systems using Universal Blue Update. **Bluefin with GNOME Shell 51** is the primary development and acceptance target. Other GNOME 51 systems with equivalent uupd integration are candidates; real-host verification is still pending. It reflects the existing `uupd.service` and `uupd.timer` state in the top bar; it does not manage updates, start updates, or block them.
+`uupd-indicator` is a passive GNOME Shell extension for systems using Universal Blue Update. **Bluefin with GNOME Shell 51** is the primary development and acceptance target. Other GNOME 51 systems with equivalent uupd integration are candidates; exact v5 real-host verification is still pending. See the [compatibility matrix](docs/compatibility.md) for verified evidence, prerequisites and limits. It reflects the existing `uupd.service` and `uupd.timer` state in the top bar; it does not manage updates, start updates, or block them.
 
 Bluefin performs routine updates quietly in the background. The indicator gives users a small amount of context when that work may explain temporary system load, while keeping the automatic update workflow intact.
 
@@ -115,7 +115,7 @@ Log out and back in before installing or enabling the new UUID (GNOME may keep t
 
 ## Source installation and development updates
 
-For development, use GNOME 51, Node.js 22.13+, npm, just, GJS, Python 3 and the installation requirements above. The source workflow packages the extension, then delegates local installation, update and uninstall to the same release helper. Run as your desktop user.
+For development, use GNOME 51, Node.js 22.13+, npm, just, GJS, Python 3 and the installation requirements above. CI and release builds use the maintained Fedora 45 Node.js/npm packages, record their actual versions, and install locked JavaScript dependencies with `npm ci`. Exact Node.js/npm patch versions are deliberately not pinned so supported security updates can flow through. This provides locked dependencies and repeatable checks, not byte-identical builds. The source workflow packages the extension, then delegates local installation, update and uninstall to the same release helper. Run as your desktop user.
 
 ```bash
 git clone https://github.com/Vyachean/uupd-indicator.git
