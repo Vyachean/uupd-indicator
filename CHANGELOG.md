@@ -1,5 +1,16 @@
 # Changelog
 
+## v4 — In development
+
+- Show uupd activity independently of timer enablement; preserve unknown timer status.
+- Allow promotion of an unchanged tested release from an ancestor of main without moving its tag or rebuilding assets.
+- Show observed current and next-boot deployment versions when the source provides them; never use a build timestamp as the last update time.
+- Retain the last observed successful uupd process exit across later attempts, unit unloads and sessions.
+- Open extension preferences directly from the indicator menu.
+- Distinguish unknown and failed timer status from healthy idle; failed timers remain visible in Auto. Keep current OS version independent of restart visibility.
+- Optional GNOME notifications for observed failure and restart events, deduplicated across extension reloads and logins when event identity is available. Do not repeat notifications solely on changes of identity namespace; isolate notification failures.
+- Explicit stable-release lookup in preferences using the system Soup 3 HTTP library without spawning an external process, with a GitHub releases link and no automatic update installation.
+
 ## v3 — Deployment probe fix
 
 - Prefer the unprivileged rpm-ostree D-Bus deployment API; do not invoke bootc when it returns a conclusive result.

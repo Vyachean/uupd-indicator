@@ -2,6 +2,7 @@ import { isServiceActiveOrStarting, isServiceUpdating, isServiceFailed } from ".
 import {
   VISIBILITY_MODE_ALWAYS,
   VISIBILITY_MODE_AUTO,
+  type DeploymentDetails,
   type DeploymentSource,
   type DeploymentStatus,
   type VisibilityMode,
@@ -9,7 +10,7 @@ import {
 
 export { VISIBILITY_MODE_ALWAYS, VISIBILITY_MODE_AUTO };
 export type { DeploymentSource, DeploymentStatus, VisibilityMode };
-export type IndicatorMode = "hidden" | "updating" | "failed" | "reboot-required" | "idle" | "unavailable" | "unknown" | "disabled";
+export type IndicatorMode = "hidden" | "updating" | "failed" | "timer-failed" | "reboot-required" | "idle" | "unavailable" | "unknown" | "disabled";
 
 /** Only observed systemd properties; derived values are computed, never stored. */
 export interface SystemdState {
@@ -22,6 +23,7 @@ export interface SystemdState {
   serviceSubState: string | null;
   serviceResult: string | null;
   serviceExecMainStatus: number | null;
+  serviceExecMainExitTimestamp: number | null;
   serviceInactiveEnterTimestamp: number | null;
   serviceInactiveExitTimestampMonotonic: number | null;
 }
@@ -30,12 +32,15 @@ export interface DeploymentUpdate {
   status: DeploymentStatus;
   source: DeploymentSource;
   checkedAt: number | null;
+  details?: DeploymentDetails;
 }
 
 export interface ExtensionState extends SystemdState {
+  lastSuccessfulRunAt: number | null;
   deploymentStatus: DeploymentStatus;
   deploymentStatusSource: DeploymentSource;
   deploymentStatusCheckedAt: number | null;
+  deploymentDetails: DeploymentDetails;
 }
 
 export interface IndicatorStateOptions {
@@ -64,6 +69,7 @@ export function createSystemdState(): SystemdState {
     serviceSubState: null,
     serviceResult: null,
     serviceExecMainStatus: null,
+    serviceExecMainExitTimestamp: null,
     serviceInactiveEnterTimestamp: null,
     serviceInactiveExitTimestampMonotonic: null,
   };
@@ -72,9 +78,11 @@ export function createSystemdState(): SystemdState {
 export function createInitialState(): ExtensionState {
   return {
     ...createSystemdState(),
+    lastSuccessfulRunAt: null,
     deploymentStatus: "unknown",
     deploymentStatusSource: null,
     deploymentStatusCheckedAt: null,
+    deploymentDetails: { currentVersion: null, pendingVersion: null, pendingId: null },
   };
 }
 
@@ -84,11 +92,15 @@ export function isTimerEnabled(state: Pick<SystemdState, "timerUnitFileState">):
 
 /** Owned by the extension, not by either system backend. */
 export class IndicatorStateStore {
-  private state = createInitialState();
+  private state: ExtensionState;
+
+  constructor(lastSuccessfulRunAt: number | null = null) {
+    this.state = { ...createInitialState(), lastSuccessfulRunAt };
+  }
   private readonly listeners = new Set<() => void>();
 
   getState(): ExtensionState {
-    return { ...this.state };
+    return { ...this.state, deploymentDetails: { ...this.state.deploymentDetails } };
   }
 
   subscribe(callback: () => void): () => void {
@@ -101,33 +113,52 @@ export class IndicatorStateStore {
   }
 
   patchSystemdState(snapshot: Partial<SystemdState>): void {
-    const next = { ...this.state, ...snapshot };
-    if (JSON.stringify(next) === JSON.stringify(this.state))
+    const current: Record<string, unknown> = { ...this.state };
+    if (Object.entries(snapshot).every(([key, value]: [string, unknown]) => current[key] === value))
       return;
+    const next = { ...this.state, ...snapshot };
+    const success = lastSuccessfulRun(next);
+    if (success !== null)
+      next.lastSuccessfulRunAt = success;
     this.state = next;
     this.notify();
   }
 
-  updateDeploymentStatus({ status, source, checkedAt }: DeploymentUpdate): void {
+  updateDeploymentStatus({ status, source, checkedAt, details }: DeploymentUpdate): void {
+    const deploymentDetails = details ?? { currentVersion: null, pendingVersion: null, pendingId: null };
     const changed = status !== this.state.deploymentStatus
       || source !== this.state.deploymentStatusSource
+      || deploymentDetails.currentVersion !== this.state.deploymentDetails.currentVersion
+      || deploymentDetails.pendingVersion !== this.state.deploymentDetails.pendingVersion
+      || deploymentDetails.pendingId !== this.state.deploymentDetails.pendingId
       || (status === "reboot-required" && checkedAt !== this.state.deploymentStatusCheckedAt);
-    this.state = { ...this.state, deploymentStatus: status, deploymentStatusSource: source, deploymentStatusCheckedAt: checkedAt };
+    this.state = { ...this.state, deploymentStatus: status, deploymentStatusSource: source, deploymentStatusCheckedAt: checkedAt, deploymentDetails };
     if (changed)
       this.notify();
   }
 
   private notify(): void {
     for (const listener of this.listeners)
-      listener();
+      try { listener(); } catch (error: unknown) {
+        console.warn(`[uupd-indicator] state subscriber failed: ${String(error)}`);
+      }
   }
 }
 
 export { isServiceActiveOrStarting, isServiceUpdating, isServiceFailed };
 
+/** A successful process exit is not evidence that a new OS deployment was installed. */
+export function lastSuccessfulRun(state: SystemdState): number | null {
+  const exitedAt = state.serviceExecMainExitTimestamp;
+  return state.serviceActiveState === "inactive" && state.serviceResult === "success"
+    && state.serviceExecMainStatus === 0 && exitedAt !== null && Number.isSafeInteger(exitedAt) && exitedAt > 0
+    ? exitedAt : null;
+}
+
 function getServiceStateIconName(mode: IndicatorMode): string {
   switch (mode) {
   case "failed":
+  case "timer-failed":
     return "dialog-warning-symbolic";
   case "reboot-required":
     return "system-reboot-symbolic";
@@ -163,16 +194,18 @@ export function deriveIndicatorState(
 
   let mode: IndicatorMode = "hidden";
 
-  if (serviceUpdating && timerEnabled) {
+  if (serviceUpdating) {
     mode = "updating";
   } else if (serviceFailed && !failureDismissed) {
     mode = "failed";
+  } else if (state.timerActiveState === "failed") {
+    mode = "timer-failed";
   } else if (rebootRequired && showRebootRequired) {
     mode = "reboot-required";
   } else if (visibilityMode === VISIBILITY_MODE_ALWAYS) {
     if (state.timerLoadState === "not-found" || state.serviceLoadState === "not-found")
       mode = "unavailable";
-    else if (!state.timerUnitFileState || !serviceActiveState)
+    else if (!state.timerUnitFileState || !serviceActiveState || (timerEnabled && !state.timerActiveState))
       mode = "unknown";
     else if (!timerEnabled)
       mode = "disabled";

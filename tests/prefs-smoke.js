@@ -21,8 +21,9 @@ export function* run() {
   const extension = Main.extensionManager.lookup(UUID);
   assert(extension, `Extension ${UUID} should be enabled before opening preferences`);
 
-  const opened = Main.extensionManager.openExtensionPrefs(UUID, "", {});
-  assert(opened === true, "GNOME Shell should accept the request to open extension preferences");
+  const indicator = Main.panel.statusArea[UUID];
+  assert(indicator?._preferencesItem, "Preferences action is available");
+  indicator._preferencesItem.activate(global.get_current_time());
 
   let preferencesWindow = null;
   for (let attempt = 0; attempt < 50; attempt++) {

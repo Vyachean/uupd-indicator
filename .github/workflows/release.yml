@@ -159,7 +159,11 @@ jobs:
           set -euo pipefail
           [[ "$TAG" =~ ^v[1-9][0-9]*$ && "$ACCEPTED_SHA256" =~ ^[a-fA-F0-9]{64}$ ]]
           candidate_commit=$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)
-          test "$candidate_commit" = "$GITHUB_SHA"
+          # The tested commit may precede main (for example after documentation changes).
+          # Fail closed unless it is an ancestor of the trusted workflow revision.
+          [[ "$candidate_commit" =~ ^[a-f0-9]{40}$ ]]
+          merge_base=$(gh api "repos/$GH_REPO/compare/$candidate_commit...$GITHUB_SHA?per_page=1" --jq .merge_base_commit.sha)
+          test "$merge_base" = "$candidate_commit"
           gh api "repos/$GH_REPO/releases/tags/$TAG" > candidate.json
           jq -e --arg tag "$TAG" '.tag_name == $tag and .draft == false and .prerelease == true' candidate.json
           mkdir assets

@@ -99,6 +99,9 @@ type PopupRows = {
   lastRun: ValueRow;
   source: ValueRow;
   lastChecked: ValueRow;
+  currentVersion: ValueRow;
+  pendingVersion: ValueRow;
+  lastSuccessfulRun: ValueRow;
 };
 
 export const UupdIndicator = GObject.registerClass(
@@ -113,6 +116,8 @@ export const UupdIndicator = GObject.registerClass(
     declare private _settingsChangedId: number;
     declare private _settingsShowRebootRequiredChangedId: number;
     declare private _dismissItemActivateId: number;
+    declare private _preferencesItem: PopupMenu.PopupMenuItem;
+    declare private _preferencesSignalId: number;
     declare private _pulseDirection: number;
     declare private _iconAnimation: number | null;
     declare private _elapsedTimer: number;
@@ -145,6 +150,7 @@ export const UupdIndicator = GObject.registerClass(
       this._settingsChangedId = 0;
       this._settingsShowRebootRequiredChangedId = 0;
       this._dismissItemActivateId = 0;
+      this._preferencesSignalId = 0;
       this._pulseDirection = -1;
       this._iconAnimation = null;
       this._elapsedTimer = 0;
@@ -185,6 +191,9 @@ export const UupdIndicator = GObject.registerClass(
         lastRun: createValueRow(),
         source: createValueRow(),
         lastChecked: createValueRow(),
+        currentVersion: createValueRow(),
+        pendingVersion: createValueRow(),
+        lastSuccessfulRun: createValueRow(),
       };
 
       for (const row of Object.values(this._rows)) {
@@ -198,6 +207,9 @@ export const UupdIndicator = GObject.registerClass(
 
       this._dismissItem = new PopupMenu.PopupMenuItem(_("Dismiss"));
       menu.addMenuItem(this._dismissItem);
+      menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+      this._preferencesItem = new PopupMenu.PopupMenuItem(_("Preferences"));
+      menu.addMenuItem(this._preferencesItem);
 
       this.hide();
 
@@ -229,6 +241,12 @@ export const UupdIndicator = GObject.registerClass(
         this._shellSettingsSignalIds = [];
         throw error;
       }
+    }
+
+    setOpenPreferences(callback: () => void): void {
+      if (this._preferencesSignalId)
+        this._preferencesItem.disconnect(this._preferencesSignalId);
+      this._preferencesSignalId = this._preferencesItem.connect("activate", callback);
     }
 
     setDeploymentRefresh(callback: () => void): void {
@@ -324,7 +342,11 @@ export const UupdIndicator = GObject.registerClass(
 
     _setRowVisible(row: ValueRow, label: string, value: string | number | null | undefined): void {
       const visible = value !== null && value !== undefined && value !== "";
-      const text = visible ? String(value) : "";
+      const fullText = visible ? String(value) : "";
+      const bounded = row === this._rows.currentVersion || row === this._rows.pendingVersion;
+      const text = bounded && fullText.length > 48 ? `${fullText.slice(0, 47)}…` : fullText;
+      if (bounded && row.value.accessible_name !== fullText)
+        row.value.accessible_name = fullText;
       if (row.label.text !== label)
         row.label.text = label;
       if (row.value.text !== text)
@@ -346,7 +368,8 @@ export const UupdIndicator = GObject.registerClass(
       const { status, automaticUpdates, nextCheck } = this._rows;
 
       this._titleItem.label.text = _("Uupd Activity Indicator");
-      const statusLabel = derivedState.mode === "unavailable" ? _("Update service unavailable")
+      const statusLabel = derivedState.mode === "timer-failed" ? _("Update timer failed")
+        : derivedState.mode === "unavailable" ? _("Update service unavailable")
         : derivedState.mode === "unknown" ? _("Status unknown")
         : derivedState.serviceFailed ? _("Previous update failed (dismissed)")
         : derivedState.mode === "disabled" ? _("Automatic updates disabled")
@@ -356,7 +379,8 @@ export const UupdIndicator = GObject.registerClass(
         automaticUpdates,
         _("Automatic updates"),
         state.timerUnitFileState ? (derivedState.timerEnabled
-          ? (state.timerActiveState === "inactive" || state.timerActiveState === "failed" ? _("Enabled, not running") : _("Enabled"))
+          ? (!state.timerActiveState ? _("Enabled, runtime status unknown")
+            : state.timerActiveState === "inactive" || state.timerActiveState === "failed" ? _("Enabled, not running") : _("Enabled"))
           : (state.timerActiveState === "active" ? _("Disabled, currently running") : _("Disabled"))) : _("Unknown")
       );
       this._setRowVisible(
@@ -372,13 +396,8 @@ export const UupdIndicator = GObject.registerClass(
       this._titleItem.label.text = _("Restart required");
       this._setRowVisible(status, _("Status"), _("Restart required to apply system update"));
       this._setRowVisible(source, _("Source"), state.deploymentStatusSource);
-      this._setRowVisible(
-        lastChecked,
-        _("Last checked"),
-        formatTimestamp(state.deploymentStatusCheckedAt
-          ? state.deploymentStatusCheckedAt * 1000
-          : null)
-      );
+      this._setRowVisible(lastChecked, _("Last checked"), formatTimestamp(state.deploymentStatusCheckedAt
+        ? state.deploymentStatusCheckedAt * 1000 : null));
     }
 
     _updateUpdatingPopup(state: ExtensionState, derivedState: DerivedIndicatorState): void {
@@ -398,7 +417,7 @@ export const UupdIndicator = GObject.registerClass(
       this._setRowVisible(
         automaticUpdates,
         _("Automatic updates"),
-        derivedState.timerEnabled ? _("Enabled") : _("Disabled")
+        !state.timerUnitFileState ? _("Unknown") : derivedState.timerEnabled ? _("Enabled") : _("Disabled")
       );
     }
 
@@ -478,6 +497,11 @@ export const UupdIndicator = GObject.registerClass(
       if (this._icon.icon_name !== derivedState.iconName)
         this._icon.icon_name = derivedState.iconName;
       this._updatePopup(state, derivedState);
+      this._setRowVisible(this._rows.currentVersion, _("Current version"), state.deploymentDetails.currentVersion);
+      this._setRowVisible(this._rows.pendingVersion, _("Next boot version"),
+        getShowRebootRequired(this._settings) && state.deploymentStatus === "reboot-required"
+          ? state.deploymentDetails.pendingVersion : null);
+      this._setRowVisible(this._rows.lastSuccessfulRun, _("Last successful run"), formatTimestamp(state.lastSuccessfulRunAt));
       this._syncElapsedTimer();
 
       if (!derivedState.visible) {
@@ -527,6 +551,9 @@ export const UupdIndicator = GObject.registerClass(
         this._dismissItemActivateId = 0;
       }
 
+      if (this._preferencesSignalId)
+        this._preferencesItem.disconnect(this._preferencesSignalId);
+      this._preferencesSignalId = 0;
       this._store = null;
       this._settings = null;
       super.destroy();

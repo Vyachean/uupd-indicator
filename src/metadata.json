@@ -1,12 +1,12 @@
 {
   "name": "Uupd Activity Indicator",
-  "description": "Shows automatic update activity, failures and confirmed restart-required status in the GNOME top bar.\n\nRequires systemd with uupd.service and uupd.timer for update activity. Restart detection uses the rpm-ostree D-Bus service or an unprivileged bootc fallback when available. Does not start or manage OS updates. Independent fork of the original update indicator.",
+  "description": "Shows uupd update activity, failures and confirmed restart-required status in the GNOME top bar.\n\nRequires systemd with uupd.service and uupd.timer for update activity. Restart detection uses the rpm-ostree D-Bus service or an unprivileged bootc fallback when available. Does not start or manage OS updates. Independent fork of the original update indicator.",
   "uuid": "uupd-indicator@vyachean.github.io",
   "url": "https://github.com/Vyachean/uupd-indicator",
   "settings-schema": "org.gnome.shell.extensions.uupd-indicator",
   "shell-version": [
     "51"
   ],
-  "version-name": "3",
-  "version": 3
+  "version-name": "4",
+  "version": 4
 }

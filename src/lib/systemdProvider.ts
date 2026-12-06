@@ -301,6 +301,7 @@ export class SystemdUupdStateProvider {
           serviceSubState: normalizeOptionalString(unit.SubState),
           serviceResult: normalizeOptionalString(service.Result),
           serviceExecMainStatus: normalizeOptionalNumber(service.ExecMainStatus),
+          serviceExecMainExitTimestamp: normalizeOptionalNumber(service.ExecMainExitTimestamp),
           serviceInactiveEnterTimestamp: normalizeOptionalNumber(unit.InactiveEnterTimestamp),
           serviceInactiveExitTimestampMonotonic: normalizeOptionalNumber(unit.InactiveExitTimestampMonotonic),
         };

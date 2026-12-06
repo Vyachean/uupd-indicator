@@ -1,6 +1,6 @@
 import Gio from "gi://Gio";
 import GLib from "gi://GLib";
-import type { DeploymentSource, DeploymentStatus } from "./contracts.js";
+import type { DeploymentDetails, DeploymentSource, DeploymentStatus } from "./contracts.js";
 
 export type { DeploymentSource, DeploymentStatus };
 
@@ -8,6 +8,7 @@ export interface DeploymentCheckResult {
   status: DeploymentStatus;
   source: DeploymentSource;
   checkedAt: number;
+  details?: DeploymentDetails;
 }
 
 export type Cancellable = Gio.Cancellable;
@@ -156,6 +157,44 @@ export function parseRpmOstreeJson(json: unknown): DeploymentStatus {
   return hasBootedDeployment ? "reboot-required" : "unknown";
 }
 
+function safeLabel(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 && value.length <= 160
+    && !/[\p{Cc}\p{Cf}]/u.test(value) ? value : null;
+}
+
+function identity(kind: string, value: unknown): string | null {
+  const label = safeLabel(value);
+  return label === null ? null : `${kind}:${label}`;
+}
+
+export function rpmOstreeDetails(json: unknown): DeploymentDetails {
+  const empty = { currentVersion: null, pendingVersion: null, pendingId: null };
+  if (!isRecord(json) || !Array.isArray(json.deployments))
+    return empty;
+  const deployments: unknown[] = json.deployments;
+  const booted = deployments.find(entry => isRecord(entry) && entry.booted === true);
+  const pending = parseRpmOstreeJson(json) === "reboot-required" ? deployments[0] : null;
+  return {
+    currentVersion: isRecord(booted) ? safeLabel(booted.version) : null,
+    pendingVersion: isRecord(pending) ? safeLabel(pending.version) : null,
+    pendingId: isRecord(pending) ? identity("ostree", pending.checksum) ?? identity("deployment", pending.id) : null,
+  };
+}
+
+export function bootcDetails(json: unknown): DeploymentDetails {
+  const empty = { currentVersion: null, pendingVersion: null, pendingId: null };
+  if (!isRecord(json) || !isRecord(json.status))
+    return empty;
+  const { booted, staged } = json.status;
+  const pending = parseBootcJson(json) === "reboot-required" && isRecord(staged) ? staged : null;
+  return {
+    currentVersion: isRecord(booted) && isRecord(booted.image) ? safeLabel(booted.image.version) : null,
+    pendingVersion: pending && isRecord(pending.image) ? safeLabel(pending.image.version) : null,
+    pendingId: (pending && isRecord(pending.ostree) ? identity("ostree", pending.ostree.checksum) : null)
+      ?? (pending && isRecord(pending.image) ? identity("image", pending.image.imageDigest) : null),
+  };
+}
+
 // The rpm-ostree CLI serializes this same read-only Sysroot property.
 export function readRpmOstreeDeployments(cancellable: Cancellable | null): Promise<unknown> {
   return new Promise((resolve, reject) => {
@@ -182,8 +221,14 @@ export function readRpmOstreeDeployments(cancellable: Cancellable | null): Promi
               const entries = [];
               for (let i = 0; i < deployments.n_children(); i++) {
                 // GLib returns null for a missing key or mismatched type; the generated binding omits null.
-                const booted = deployments.get_child_value(i).lookup_value("booted", new GLib.VariantType("b")) as GLib.Variant | null;
-                entries.push({ booted: booted?.get_boolean() });
+                const entry = deployments.get_child_value(i);
+                const booted = entry.lookup_value("booted", new GLib.VariantType("b")) as GLib.Variant | null;
+                const readString = (key: string): string | null => {
+                  const value = entry.lookup_value(key, new GLib.VariantType("s")) as GLib.Variant | null;
+                  return value?.get_string()[0] ?? null;
+                };
+                entries.push({ booted: booted?.get_boolean(), version: readString("version"),
+                  id: readString("id"), checksum: readString("checksum") });
               }
               resolve({ deployments: entries });
             } catch (error: unknown) {
@@ -252,7 +297,7 @@ export async function checkDeploymentStatus(
       throw createCancellationError();
     const status = parseRpmOstreeJson(deployments);
     if (status !== "unknown")
-      return { status, source: "rpm-ostree", checkedAt };
+      return { status, source: "rpm-ostree", checkedAt, details: rpmOstreeDetails(deployments) };
   } catch (error: unknown) {
     if (isCancelled(cancellable))
       throw error;
@@ -268,10 +313,11 @@ export async function checkDeploymentStatus(
         cancellable,
         runCommandOutputFn,
       );
-      const status = parseBootcJson(JSON.parse(stdout) as unknown);
+      const json: unknown = JSON.parse(stdout);
+      const status = parseBootcJson(json);
       if (status !== "unknown") {
         bootcRetryState.retryAt = 0;
-        return { status, source: "bootc", checkedAt };
+        return { status, source: "bootc", checkedAt, details: bootcDetails(json) };
       }
       bootcRetryState.retryAt = monotonicNow() + BOOTC_RETRY_USEC;
     } catch (error: unknown) {

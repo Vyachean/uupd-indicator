@@ -2,7 +2,6 @@ import Gio from "gi://Gio";
 import GLib from "gi://GLib";
 
 import { isServiceActiveOrStarting } from "./predicates.js";
-import { getShowRebootRequired, SHOW_REBOOT_REQUIRED_KEY } from "./settings.js";
 import {
   checkDeploymentStatus as defaultCheckDeploymentStatus,
   type Cancellable,
@@ -33,7 +32,6 @@ function getErrorMessage(error: unknown): string {
 
 export function createDeploymentStatusCoordinator(
   store: IndicatorStateStore,
-  settings: Gio.Settings,
   { checkDeploymentStatus, minCheckIntervalMs = 5_000 }: DeploymentStatusCoordinatorOptions = {},
 ): { destroy(): void; refresh(): void } {
   let destroyed = false;
@@ -61,7 +59,7 @@ export function createDeploymentStatusCoordinator(
   }
 
   async function check(): Promise<void> {
-    if (destroyed || !getShowRebootRequired(settings))
+    if (destroyed)
       return;
     if (activeCancellable) {
       pendingCheck = true;
@@ -86,8 +84,7 @@ export function createDeploymentStatusCoordinator(
     try {
       const result = await probe(cancellable);
       if (isCurrentCheck(cancellable)
-          && !cancellable.is_cancelled()
-          && getShowRebootRequired(settings))
+          && !cancellable.is_cancelled())
         store.updateDeploymentStatus(result);
     } catch (error: unknown) {
       if (!cancellable.is_cancelled() && isCurrentCheck(cancellable)) {
@@ -110,18 +107,6 @@ export function createDeploymentStatusCoordinator(
     if (prevServiceBusy && !serviceBusy)
       void check();
     prevServiceBusy = serviceBusy;
-  });
-
-  const settingsSignalId = settings.connect(`changed::${SHOW_REBOOT_REQUIRED_KEY}`, () => {
-    clearDeploymentStatus(store);
-    if (getShowRebootRequired(settings)) {
-      void check();
-    } else {
-      pendingCheck = false;
-      cancelScheduledRefresh();
-      nextCheckAt = 0;
-      activeCancellable?.cancel();
-    }
   });
 
   // logind emits PrepareForSleep(false) after resume; do not poll in idle.
@@ -167,8 +152,6 @@ export function createDeploymentStatusCoordinator(
       sleepSignalId = 0;
       sleepBus = null;
       unsubscribe();
-      if (settingsSignalId)
-        settings.disconnect(settingsSignalId);
     },
   };
 }

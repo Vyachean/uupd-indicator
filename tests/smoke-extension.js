@@ -132,13 +132,14 @@ export function* run() {
   extension._deploymentCoordinator = null;
   provider.destroy();
 
-  const setState = ({ deploymentStatus = "unknown", ...systemd }) => {
-    store.setSystemdState(systemd);
-    store.updateDeploymentStatus({ status: deploymentStatus, source: null, checkedAt: null });
+  const setState = ({ deploymentStatus = "unknown", details, ...systemd }) => {
+    store.setSystemdState({ timerActiveState: "active", ...systemd });
+    store.updateDeploymentStatus({ status: deploymentStatus, source: null, checkedAt: null, details });
   };
   const setVisibilityMode = mode => settings.set_string("visibility-mode", mode);
   const setShowRebootRequired = enabled => settings.set_boolean("show-reboot-required", enabled);
 
+  settings.set_boolean("notify-events", false);
   setVisibilityMode(VISIBILITY_AUTO);
   setShowRebootRequired(true);
   setState({
@@ -147,7 +148,14 @@ export function* run() {
     serviceActiveState: "active",
   });
   yield Scripting.waitLeisure();
-  assertIndicatorVisibility(false, "Indicator should be hidden when timer is disabled and service is active");
+  assertIndicatorVisibility(true, "Active service must be visible even when timer configuration is unknown");
+  assertPulsing(true, "Active service with unknown timer should pulse");
+  assertPopupValueRow("automaticUpdates", "Automatic updates", "Unknown", "Do not report unknown timer as disabled");
+
+  setState({ serviceActiveState: "active", timerUnitFileState: "disabled", timerActiveState: "inactive" });
+  yield Scripting.waitLeisure();
+  assertIndicatorVisibility(true, "Active service must be visible even when timer is disabled");
+  assertPopupValueRow("automaticUpdates", "Automatic updates", "Disabled", "Preserve disabled timer status");
 
   setState({
 
@@ -169,7 +177,7 @@ export function* run() {
     timerUnitFileState: "static",
   });
   yield Scripting.waitLeisure();
-  assertIndicatorVisibility(false, "Indicator should not treat a static timer unit as updating without an explicit enabled fallback");
+  assertIndicatorVisibility(true, "Observed service activity is independent of a static timer unit");
 
   setState({
 
@@ -204,6 +212,12 @@ export function* run() {
   assertIndicatorVisibility(true, "Indicator should be visible in auto mode when reboot-required is enabled");
   assertPulsing(false, "Indicator should not pulse for reboot-required");
   assertIconName("system-reboot-symbolic", "Indicator should use the reboot icon when restart is required");
+  store.updateDeploymentStatus({ status: "reboot-required", source: "rpm-ostree", checkedAt: 1,
+    details: {currentVersion: "45.1", pendingVersion: "45.2", pendingId: "new"} });
+  yield Scripting.waitLeisure();
+  assertPopupValueRow("currentVersion", "Current version", "45.1", "Display the booted version");
+  assertPopupValueRow("pendingVersion", "Next boot version", "45.2", "Display the pending version");
+  assert(indicator._preferencesItem.visible, "Preferences action must remain available");
 
   setShowRebootRequired(false);
   yield Scripting.waitLeisure();
@@ -379,6 +393,38 @@ export function* run() {
   assertPulsing(false, "Indicator should stay idle in always mode when service state is missing");
   assertIconName("dialog-question-symbolic", "Missing service state should use an unknown icon in always mode");
   assertPopupValueRow("status", "Status", "Status unknown", "Missing service status must not be idle");
+
+  // Independent deployment information is available even with reboot visibility off.
+  setShowRebootRequired(false);
+  setState({ timerUnitFileState:"enabled", serviceActiveState:"inactive", deploymentStatus:"reboot-required",
+    details: {currentVersion:"45.1", pendingVersion:"45.2", pendingId:"ostree:ui-test"} });
+  assertPopupValueRow("currentVersion", "Current version", "45.1", "Retain current version when restart is hidden");
+  assert(!indicator._rows.pendingVersion.item.visible, "Hidden restart state should not expose the pending version");
+  store.updateDeploymentStatus({status:"clean",source:"rpm-ostree",checkedAt:1,
+    details:{currentVersion:"x".repeat(160),pendingVersion:null,pendingId:null}});
+  assert(indicator._rows.currentVersion.value.text.length === 48, "Bound unusually long version labels");
+
+  setVisibilityMode(VISIBILITY_AUTO);
+  setState({timerUnitFileState:"enabled", timerActiveState:"failed", serviceActiveState:"inactive"});
+  assertIndicatorVisibility(true, "Failed timer is visible even in Auto");
+  assertIconName("dialog-warning-symbolic", "Failed timer must use warning icon");
+  assertPopupValueRow("status", "Status", "Update timer failed", "Report timer failure rather than idle");
+
+  // Exercise the actual GNOME notification API, not only the callback mock.
+  settings.reset("last-notified-failure");
+  settings.reset("last-notified-deployment");
+  setShowRebootRequired(true);
+  settings.set_boolean("notify-events", true);
+  setState({timerUnitFileState:"enabled",serviceActiveState:"failed",serviceExecMainExitTimestamp:123456789,
+    deploymentStatus:"reboot-required",details:{currentVersion:"45.1",pendingVersion:"45.2",pendingId:"ostree:smoke"}});
+  const messages = () => Main.messageTray.getSources().flatMap(source => source.notifications);
+  const failure = messages().filter(n => n.title === "Automatic update failed");
+  const restart = messages().filter(n => n.title === "Restart required");
+  assert(failure.length === 1 && restart.length === 1, "GNOME must receive both identified notifications");
+  store.updateDeploymentStatus({status:"reboot-required",source:"bootc",checkedAt:2,
+    details:{currentVersion:"45.1",pendingVersion:"45.2",pendingId:"ostree:smoke"}});
+  assert(messages().filter(n => n.title === "Restart required").length === 1, "No duplicate notification on backend switch");
+  settings.set_boolean("notify-events", false);
 
   yield Scripting.sleep(50);
   disableExtension();
