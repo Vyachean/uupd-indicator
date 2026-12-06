@@ -20,15 +20,16 @@ def shell_pid():
         raise ValueError("Expected one GNOME Shell process for this user; specify --pid")
     return candidates[0]
 
+def parse_stat(stat, page_size):
+    # Fields after the closing parenthesis begin with field 3 (state).
+    fields = stat.rsplit(")", 1)[1].split()
+    return int(fields[11]) + int(fields[12]), int(fields[19]), int(fields[21]) * page_size // 1024
+
 def snapshot(pid):
     root = Path("/proc") / str(pid)
     if root.stat().st_uid != os.getuid() or (root / "comm").read_text().strip() != "gnome-shell":
         raise ValueError("PID must be a GNOME Shell process owned by the current user")
-    # Fields after the closing parenthesis begin with field 3 (state).
-    fields = (root / "stat").read_text().rsplit(")", 1)[1].split()
-    ticks = int(fields[11]) + int(fields[12])
-    start = int(fields[19])
-    rss = int(fields[21]) * os.sysconf("SC_PAGE_SIZE") // 1024
+    ticks, start, rss = parse_stat((root / "stat").read_text(), os.sysconf("SC_PAGE_SIZE"))
     pss = None
     try:
         for line in (root / "smaps_rollup").read_text().splitlines():
