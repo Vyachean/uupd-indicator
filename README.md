@@ -6,7 +6,7 @@ Bluefin performs routine updates quietly in the background. The indicator gives 
 
 ## Quick start
 
-Install the latest stable release from [GitHub Releases](https://github.com/Vyachean/uupd-indicator/releases), independently of EGO. Open Terminal in your GNOME session and copy each command block separately.
+GitHub Releases is the only distribution channel, independently of EGO. **Choose a [published release](https://github.com/Vyachean/uupd-indicator/releases) first.** If there are only test releases, use the version-specific instructions on the release page; the stable commands below intentionally fail until a stable release exists. A prerelease is not automatically selected or installed. Open Terminal in your GNOME session and copy each command block separately.
 
 **1. Download the installer (nothing is executed):**
 
@@ -38,7 +38,7 @@ bash "$HOME/uupd-indicator-update.sh" update
 
 Log out and back in after a successful update. Your existing enabled/disabled state and preferences are retained. The same saved script can check, roll back or uninstall the extension. If the installed files need repair, use `bash "$HOME/uupd-indicator-update.sh" update --reinstall`. Download a fresh copy using step 1 if you want to update the installer itself.
 
-If you are migrating from the old UUID, follow the [migration instructions](https://github.com/Vyachean/uupd-indicator#migration-from-the-original-uuid) first. These commands require a published stable release. For an explicitly selected test release, open its [GitHub release page](https://github.com/Vyachean/uupd-indicator/releases) and copy its version-specific download and install commands. A downloaded helper also supports `install --tag v2`, `update --tag v2` and `check --tag v2` (replace v2 with the published tag). Prereleases are never selected by the default update command.
+If you are migrating from the old UUID, follow the [migration instructions](https://github.com/Vyachean/uupd-indicator#migration-from-the-original-uuid) first. These commands require a published stable release. For an explicitly selected test release, open its [GitHub release page](https://github.com/Vyachean/uupd-indicator/releases) and copy its version-specific download and install commands. A downloaded helper also supports `install --tag v3`, `update --tag v3` and `check --tag v3` (replace v3 with the selected published tag). Prereleases are never selected by the default update command.
 
 ## What it shows
 
@@ -49,7 +49,7 @@ If you are migrating from the old UUID, follow the [migration instructions](http
 ![on click](/screenshots/screenshot3.png)
 ![restart required](/screenshots/screenshot-reboot-required-indicator.png)
 
-The default `Auto` mode hides the indicator while idle, shows a pulsing icon while automatic updates run, shows a warning when the last run failed, and can show a restart-required icon when a staged deployment requires reboot. `Always` mode keeps a neutral idle icon visible when no higher-priority state applies. Preferences are available from the GNOME Extensions app or with:
+The default `Auto` mode hides the indicator while idle, shows a pulsing icon while uupd is running (regardless of timer configuration), shows a warning when the last run failed, and can show a restart-required icon when a staged deployment requires reboot. `Always` mode keeps a neutral idle icon visible when no higher-priority state applies. Preferences are available from the GNOME Extensions app or with:
 
 ```bash
 gnome-extensions prefs uupd-indicator@vyachean.github.io
@@ -58,6 +58,8 @@ gnome-extensions prefs uupd-indicator@vyachean.github.io
 The extension reports only states it can observe. In v4, current and next-boot deployment versions are shown only when reported by the existing deployment probe. Disabling restart-required status hides the restart indicator and pending version, not the current OS version or its event-driven probe. The last successful run is the uupd main process's successful exit time, not the time an OS update was applied; the last observed successful exit is retained in GSettings across unit unloads and sessions. It remains unknown until a successful exit is observed. Optional system notifications are off by default and are deduplicated using observed event identities stored in GSettings. Missing event identity suppresses the notification, not the indicator. Incomparable deployment identities do not repeat a pending episode until a confirmed clean state. The preferences window includes an explicit stable-release check (uses the system Soup 3 HTTP library, already provided by Fedora GNOME Shell) and a GitHub releases link; no network access is initiated unless the user presses Check or opens the link. No automatic installation. Always mode distinguishes unknown or unavailable uupd data from idle and explicitly disabled automatic updates. An independently confirmed restart requirement can still be displayed. It does not read the journal or claim exact phases, percentages, or package-level progress. Restart-required is derived from the read-only rpm-ostree system D-Bus `Deployments` property, with a timeout-bounded unprivileged `bootc status --json` fallback; unknown probe results do not produce a restart prompt. A root-only bootc command is unavailable for the current extension lifetime; other failures are retried on demand after five minutes. Deployment state is refreshed on enable, update completion, menu open, resume and relevant rpm-ostree `Deployments` changes, coalesced with at least five seconds between probe starts. External bootc-only changes may not be reflected until a refresh.
 
 ## Installation details
+
+The [Layout-aware App Search](https://github.com/Vyachean/gnome-extension-transcode-searchapp) independent distribution is designed to use the same explicit installer commands: `install`, `check`, `update`, `rollback`, `uninstall`, and `recover`. Each project publishes its own inspectable helper, archive and manifest; the helpers do not update themselves or the other extension. Uupd Indicator retains its integer version tags (`vN`).
 
 The primary distribution channel is [GitHub Releases](https://github.com/Vyachean/uupd-indicator/releases). GNOME's EGO updater does not manage this extension. Prereleases require successful CI; promotion to stable additionally requires real Bluefin acceptance of the exact published ZIP.
 

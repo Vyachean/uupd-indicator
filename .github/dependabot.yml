@@ -1,0 +1,24 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    ignore:
+      # GNOME Shell support changes require corresponding runtime verification.
+      - dependency-name: "@girs/gnome-shell"
+        update-types: ["version-update:semver-major"]
+    groups:
+      gnome-types:
+        patterns: ["@girs/*"]
+      lint:
+        patterns: ["oxlint", "oxlint-tsgolint"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    groups:
+      actions:
+        patterns: ["*"]

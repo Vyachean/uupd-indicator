@@ -148,7 +148,14 @@ export function* run() {
     serviceActiveState: "active",
   });
   yield Scripting.waitLeisure();
-  assertIndicatorVisibility(false, "Indicator should be hidden when timer is disabled and service is active");
+  assertIndicatorVisibility(true, "Active service must be visible even when timer configuration is unknown");
+  assertPulsing(true, "Active service with unknown timer should pulse");
+  assertPopupValueRow("automaticUpdates", "Automatic updates", "Unknown", "Do not report unknown timer as disabled");
+
+  setState({ serviceActiveState: "active", timerUnitFileState: "disabled", timerActiveState: "inactive" });
+  yield Scripting.waitLeisure();
+  assertIndicatorVisibility(true, "Active service must be visible even when timer is disabled");
+  assertPopupValueRow("automaticUpdates", "Automatic updates", "Disabled", "Preserve disabled timer status");
 
   setState({
 
@@ -170,7 +177,7 @@ export function* run() {
     timerUnitFileState: "static",
   });
   yield Scripting.waitLeisure();
-  assertIndicatorVisibility(false, "Indicator should not treat a static timer unit as updating without an explicit enabled fallback");
+  assertIndicatorVisibility(true, "Observed service activity is independent of a static timer unit");
 
   setState({
 

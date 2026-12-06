@@ -37,6 +37,11 @@ const enabledTimer = { ...initial, timerUnitFileState: "enabled", serviceActiveS
 const updating = deriveIndicatorState(enabledTimer);
 assert(updating.mode === "updating", "enabled timer and active service should show updating");
 assert(updating.visible && updating.pulsing, "updating indicator should be visible and pulse");
+for (const timerUnitFileState of [null, "disabled", "static", "masked"]) {
+  const observed = deriveIndicatorState({ ...initial, timerUnitFileState, serviceActiveState: "active" });
+  assert(observed.mode === "updating" && observed.visible && observed.pulsing, "Observed service activity must not depend on timer enablement");
+  assert(!observed.timerEnabled, "Do not invent enabled timer status");
+}
 
 const retrying = deriveIndicatorState({
   ...initial,

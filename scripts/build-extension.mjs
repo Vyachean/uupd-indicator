@@ -13,7 +13,7 @@ mkdirSync(dist, { recursive: true });
 const staging = mkdtempSync(join(dist, ".build-"));
 
 try {
-  execFileSync(process.execPath, ["node_modules/typescript/bin/tsc", "--outDir", staging], {
+  execFileSync(join(root, "node_modules", ".bin", "tsc"), ["--outDir", staging], {
     cwd: root,
     stdio: "inherit",
   });

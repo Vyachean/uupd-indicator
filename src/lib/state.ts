@@ -194,7 +194,7 @@ export function deriveIndicatorState(
 
   let mode: IndicatorMode = "hidden";
 
-  if (serviceUpdating && timerEnabled) {
+  if (serviceUpdating) {
     mode = "updating";
   } else if (serviceFailed && !failureDismissed) {
     mode = "failed";

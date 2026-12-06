@@ -2,6 +2,8 @@
 
 ## v4 — In development
 
+- Show uupd activity independently of timer enablement; preserve unknown timer status.
+- Allow promotion of an unchanged tested release from an ancestor of main without moving its tag or rebuilding assets.
 - Show observed current and next-boot deployment versions when the source provides them; never use a build timestamp as the last update time.
 - Retain the last observed successful uupd process exit across later attempts, unit unloads and sessions.
 - Open extension preferences directly from the indicator menu.

@@ -417,7 +417,7 @@ export const UupdIndicator = GObject.registerClass(
       this._setRowVisible(
         automaticUpdates,
         _("Automatic updates"),
-        derivedState.timerEnabled ? _("Enabled") : _("Disabled")
+        !state.timerUnitFileState ? _("Unknown") : derivedState.timerEnabled ? _("Enabled") : _("Disabled")
       );
     }
 
