@@ -113,8 +113,8 @@ export default class UupdIndicatorPreferences extends ExtensionPreferences {
         case "unavailable":
           releaseRow.subtitle = _("No published stable release was found.");
           break;
-        case "missing-curl":
-          releaseRow.subtitle = _("curl is unavailable. Open GitHub releases instead.");
+        case "unavailable-http":
+          releaseRow.subtitle = _("HTTP support is unavailable. Open GitHub releases instead.");
           break;
         case "error":
           releaseRow.subtitle = _("Unable to check. Try again or open GitHub releases.");

@@ -159,7 +159,7 @@ export function parseRpmOstreeJson(json: unknown): DeploymentStatus {
 
 function safeLabel(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 && value.length <= 160
-    && !/[\\p{Cc}\\p{Cf}]/u.test(value) ? value : null;
+    && !/[\p{Cc}\p{Cf}]/u.test(value) ? value : null;
 }
 
 function identity(kind: string, value: unknown): string | null {

@@ -7,7 +7,7 @@
 - Open extension preferences directly from the indicator menu.
 - Distinguish unknown and failed timer status from healthy idle; failed timers remain visible in Auto. Keep current OS version independent of restart visibility.
 - Optional GNOME notifications for observed failure and restart events, deduplicated across extension reloads and logins when event identity is available. Do not repeat notifications solely on changes of identity namespace; isolate notification failures.
-- Explicit stable-release lookup in preferences using the optional curl utility, with a GitHub releases link and no automatic update installation.
+- Explicit stable-release lookup in preferences using the system Soup 3 HTTP library without spawning an external process, with a GitHub releases link and no automatic update installation.
 
 ## v3 — Deployment probe fix
 
