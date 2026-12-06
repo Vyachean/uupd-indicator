@@ -104,7 +104,7 @@ Run these steps in a real logged-in Bluefin GNOME Shell 51 session. They are obs
 
 6. Record nonpersonal environment metadata (for example, `Bluefin 45` / `GNOME Shell 51.1` when confirmed), extension version/commit, install source, static/smoke results, observed behavior, and read-only unit/deployment states. If update-running, failed, or restart-required states were not encountered naturally, record them as not observed. Do not include usernames or raw console transcripts.
 
-For a read-only diagnostic report, `./scripts/collect-host-diagnostics.sh` writes a timestamped Markdown file in the repository root. By default it does not change the installation path or start `uupd.service`; it does disable and re-enable the GNOME extension as a load check. Review the generated report for sensitive host details before sharing it. `INSTALL_SYMLINK=1` changes the installed extension path and is not needed for ordinary acceptance.
+For a read-only diagnostic report, `./scripts/collect-host-diagnostics.sh` writes a timestamped Markdown file in the repository root. By default it does not change the installation path, extension enabled state or start `uupd.service`. Set `SMOKE_TOGGLE=1` to explicitly disable and re-enable an already enabled extension as a load check. Review the generated report for sensitive host details before sharing it. `INSTALL_SYMLINK=1` changes the installed extension path and is not needed for ordinary acceptance.
 
 ## Architecture and status signals
 

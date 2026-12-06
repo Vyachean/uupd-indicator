@@ -36,7 +36,7 @@ Copy this command to install the newest compatible stable release:
 bash "$HOME/uupd-indicator-update.sh" update
 ```
 
-Log out and back in after a successful update. Your existing enabled/disabled state and preferences are retained. The same saved script can check, roll back or uninstall the extension. If the installed files need repair, use `bash "$HOME/uupd-indicator-update.sh" update --reinstall`. Download a fresh copy using step 1 if you want to update the installer itself.
+Log out and back in after a successful update. Your existing enabled/disabled state and preferences are retained. The same saved script can check, roll back or uninstall the extension. If the installed files need repair, use `bash "$HOME/uupd-indicator-update.sh" update --reinstall`. Download a fresh copy using step 1 to update the installer itself. For v5, use the new helper before running a repair; older helpers overwrite the rollback copy during same-version reinstall.
 
 If you are migrating from the old UUID, follow the [migration instructions](https://github.com/Vyachean/uupd-indicator#migration-from-the-original-uuid) first. These commands require a published stable release. For an explicitly selected test release, open its [GitHub release page](https://github.com/Vyachean/uupd-indicator/releases) and copy its version-specific download and install commands. A downloaded helper also supports `install --tag v3`, `update --tag v3` and `check --tag v3` (replace v3 with the selected published tag). Prereleases are never selected by the default update command.
 
@@ -79,7 +79,7 @@ bash "$HOME/uupd-indicator-update.sh" rollback
 bash "$HOME/uupd-indicator-update.sh" uninstall
 ```
 
-These are explicit user commands, not background jobs. Update and rollback require logout/login to load the new JavaScript. A network, integrity, or compatibility failure must not replace the installed version. The helper retains one previous working copy; uninstall retains settings and rollback data. If the installer reports an interrupted transaction, restore the previous files and enabled state before retrying:
+These are explicit user commands, not background jobs. Update and rollback require logout/login to load the new JavaScript. A network, integrity, or compatibility failure must not replace the installed version. The helper retains one previous working copy; same-version repair with the v5 or newer helper preserves that copy. Uninstall retains settings and rollback data. If the installer reports an interrupted transaction, restore the previous files and enabled state before retrying:
 
 ```bash
 bash "$HOME/uupd-indicator-update.sh" recover

@@ -323,7 +323,8 @@ if ((was_enabled)); then gnome-extensions disable "$uuid"; fi
 if ((current)); then mv -T -- "$target" "$tmp/retired"; fi
 mv -T -- "$staged" "$target"
 if ((was_enabled)); then gnome-extensions enable "$uuid"; fi
-if ((current)); then
+# A repair of the same version must not replace the earlier rollback copy.
+if ((current)) && [[ "$action" == rollback || "$version" != "$current" ]]; then
   if [[ -e "$backup" ]]; then mv -T -- "$backup" "$tmp/retired-backup"; fi
   cp -a -- "$tmp/old" "$backup"
 fi

@@ -61,6 +61,9 @@ else
   python3 tests/independent-distribution.py
 fi
 
+echo "==> Test stable promotion policy without publication"
+python3 tests/release-promotion.py
+
 echo "==> Assemble and verify complete release assets without publication"
 release_dir="$(mktemp -d)"
 trap 'rm -rf -- "$release_dir"' EXIT

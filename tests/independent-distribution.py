@@ -159,6 +159,26 @@ printf '200\\n'
         self.run_helper("install", "--reinstall", "--zip", str(path), "--sha256", digest(DATA))
         self.assertFalse(marker.exists())
         self.assertEqual(self.version(), META["version"])
+        self.assertFalse((self.home / "data/uupd-indicator/previous").exists())
+
+    def test_reinstall_preserves_previous_version(self):
+        self.local()
+        self.local(self.newer(), "update")
+        backup = self.home / "data/uupd-indicator/previous"
+        before = (backup / "metadata.json").read_bytes()
+        path = self.home / "local.zip"
+        path.write_bytes(self.newer())
+        args = ("update", "--reinstall", "--zip", str(path), "--sha256", digest(path.read_bytes()))
+        self.state.write_text(UUID + "\n")
+        (self.home / "fail-enable").touch()
+        self.run_helper(*args, ok=False)
+        self.assertEqual((backup / "metadata.json").read_bytes(), before)
+        self.run_helper(*args)
+        self.assertEqual((backup / "metadata.json").read_bytes(), before)
+        self.run_helper("rollback")
+        self.assertEqual(self.version(), META["version"])
+        self.run_helper("rollback")
+        self.assertEqual(self.version(), META["version"] + 1)
 
     def test_file_move_failure(self):
         self.local()

@@ -1,5 +1,12 @@
 # Changelog
 
+## v5 — In development
+
+- Preserve the previous rollback copy during same-version repair, including recovery after an interrupted repair.
+- Use the same automatic-update timer status wording while idle and updating.
+- Include extension warnings in host diagnostics; do not toggle the extension unless explicitly requested and already enabled.
+- Test stable promotion against ancestor, same and unrelated revisions, and mismatched ZIP digests.
+
 ## v4 — Test release
 
 - Show uupd activity independently of timer enablement; preserve unknown timer status.
