@@ -43,6 +43,19 @@ function formatServiceStateLabel(activeState: string | null, subState: string | 
   return subState ? `${label} (${subState})` : label;
 }
 
+function formatAutomaticUpdates(state: ExtensionState, derivedState: DerivedIndicatorState): string {
+  if (!state.timerUnitFileState)
+    return _("Unknown");
+  if (derivedState.timerEnabled) {
+    if (!state.timerActiveState)
+      return _("Enabled, runtime status unknown");
+    if (state.timerActiveState === "inactive" || state.timerActiveState === "failed")
+      return _("Enabled, not running");
+    return _("Enabled");
+  }
+  return state.timerActiveState === "active" ? _("Disabled, currently running") : _("Disabled");
+}
+
 function createValueRow() {
   const item = new PopupMenu.PopupBaseMenuItem({
     reactive: false,
@@ -378,10 +391,7 @@ export const UupdIndicator = GObject.registerClass(
       this._setRowVisible(
         automaticUpdates,
         _("Automatic updates"),
-        state.timerUnitFileState ? (derivedState.timerEnabled
-          ? (!state.timerActiveState ? _("Enabled, runtime status unknown")
-            : state.timerActiveState === "inactive" || state.timerActiveState === "failed" ? _("Enabled, not running") : _("Enabled"))
-          : (state.timerActiveState === "active" ? _("Disabled, currently running") : _("Disabled"))) : _("Unknown")
+        formatAutomaticUpdates(state, derivedState)
       );
       this._setRowVisible(
         nextCheck,
@@ -417,7 +427,7 @@ export const UupdIndicator = GObject.registerClass(
       this._setRowVisible(
         automaticUpdates,
         _("Automatic updates"),
-        !state.timerUnitFileState ? _("Unknown") : derivedState.timerEnabled ? _("Enabled") : _("Disabled")
+        formatAutomaticUpdates(state, derivedState)
       );
     }
 

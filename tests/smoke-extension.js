@@ -168,6 +168,16 @@ export function* run() {
   assertPulsing(true, "Indicator should pulse when service is active");
   assertIconName("folder-download-symbolic", "Indicator should use the download icon while updating");
   assertPopupValueRow("status", "Status", "Updating", "Updating popup should use a neutral status row");
+  for (const timerActiveState of ["inactive", "failed", null]) {
+    setState({ serviceActiveState: "active", timerUnitFileState: "enabled", timerActiveState });
+    yield Scripting.waitLeisure();
+    assertPopupValueRow("automaticUpdates", "Automatic updates", timerActiveState === null ? "Enabled, runtime status unknown" : "Enabled, not running", "Updating must preserve timer runtime status");
+  }
+  setState({ serviceActiveState: "active", timerUnitFileState: "disabled", timerActiveState: "active" });
+  yield Scripting.waitLeisure();
+  assertPopupValueRow("automaticUpdates", "Automatic updates", "Disabled, currently running", "Disabled timer may still be running");
+  setState({ serviceActiveState: "active", timerUnitFileState: "enabled" });
+  yield Scripting.waitLeisure();
   yield* exerciseAnimationPreferences(new Gio.Settings({ schema_id: "org.gnome.desktop.interface" }));
 
   setState({

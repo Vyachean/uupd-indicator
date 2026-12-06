@@ -9,6 +9,7 @@ EXT_DST="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$UUID"
 REPORT="${REPORT:-$REPO_ROOT/host-diagnostics-$(date +%Y%m%d-%H%M%S).md}"
 SINCE="${SINCE:-10 minutes ago}"
 INSTALL_SYMLINK="${INSTALL_SYMLINK:-0}"
+SMOKE_TOGGLE="${SMOKE_TOGGLE:-0}"
 
 write() {
   printf '%s\n' "$*" >> "$REPORT"
@@ -109,12 +110,16 @@ if [ "$INSTALL_SYMLINK" = "1" ]; then
 fi
 
 section "Enable/disable smoke test"
-write "This section toggles only the GNOME extension state. It does not start uupd.service."
-run_shell "gnome-extensions disable '$UUID' 2>&1 || true"
-sleep 1
-run_shell "gnome-extensions enable '$UUID' 2>&1 || true"
-sleep 2
-run_shell "gnome-extensions info '$UUID' 2>&1 || true"
+if [ "$SMOKE_TOGGLE" = "1" ] && enabled=$(gnome-extensions list --enabled) && grep -Fxq -- "$UUID" <<<"$enabled"; then
+  write "Explicit load check of the already-enabled extension; does not start uupd.service."
+  run gnome-extensions disable "$UUID"
+  sleep 1
+  run gnome-extensions enable "$UUID"
+  sleep 2
+  run gnome-extensions info "$UUID"
+else
+  write "Skipped: read-only by default; SMOKE_TOGGLE=1 only toggles an initially enabled extension."
+fi
 
 section "uupd systemd state: user units"
 run_shell "systemctl --user status uupd.timer uupd.service --no-pager 2>&1 || true"
@@ -136,7 +141,7 @@ run_shell "busctl --system get-property org.freedesktop.systemd1 /org/freedeskto
 
 section "GNOME Shell journal"
 write "Extension-specific journal lines:"
-run_shell "journalctl --since '$SINCE' -o short-precise /usr/bin/gnome-shell 2>/dev/null | grep -F '$UUID' || true"
+run_shell "journalctl --since '$SINCE' -o short-precise /usr/bin/gnome-shell 2>/dev/null | grep -F -e '$UUID' -e '[uupd-indicator]' || true"
 write "JavaScript error lines:"
 run_shell "journalctl --since '$SINCE' -o short-precise /usr/bin/gnome-shell 2>/dev/null | grep -E 'JS ERROR|TypeError|ReferenceError|SyntaxError' || true"
 

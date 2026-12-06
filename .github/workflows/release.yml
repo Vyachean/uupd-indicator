@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing vN tag pointing at this main commit
+        description: Existing vN tag (exact main commit for prerelease; ancestor allowed for promotion)
         type: string
         required: true
       mode:
