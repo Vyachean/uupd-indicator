@@ -13,8 +13,12 @@ export function connectUpdateNotifications(
   function once(key: string, identity: string, event: UpdateEvent): void {
     if (settings.get_string(key) === identity)
       return;
-    if (settings.set_string(key, identity))
+    try {
       notify(event);
+      settings.set_string(key, identity);
+    } catch (error: unknown) {
+      console.warn(`[uupd-indicator] notification failed: ${String(error)}`);
+    }
   }
 
   function update(): void {
@@ -30,15 +34,21 @@ export function connectUpdateNotifications(
       once(LAST_NOTIFIED_FAILURE_KEY, String(failedAt), "failed");
 
     const pendingId = state.deploymentDetails.pendingId;
-    if (settings.get_boolean(SHOW_REBOOT_REQUIRED_KEY) && state.deploymentStatus === "reboot-required" && pendingId)
-      once(LAST_NOTIFIED_DEPLOYMENT_KEY, pendingId, "restart-required");
+    if (settings.get_boolean(SHOW_REBOOT_REQUIRED_KEY) && state.deploymentStatus === "reboot-required" && pendingId) {
+      const previous = settings.get_string(LAST_NOTIFIED_DEPLOYMENT_KEY);
+      // Different identity namespaces cannot be compared. Do not repeat a pending episode solely on backend changes.
+      if (!previous || previous.split(":")[0] === pendingId.split(":")[0])
+        once(LAST_NOTIFIED_DEPLOYMENT_KEY, pendingId, "restart-required");
+    }
   }
 
   const unsubscribe = store.subscribe(update);
   const changed = settings.connect(`changed::${NOTIFY_EVENTS_KEY}`, update);
+  const rebootChanged = settings.connect(`changed::${SHOW_REBOOT_REQUIRED_KEY}`, update);
   update();
   return () => {
     unsubscribe();
     settings.disconnect(changed);
+    settings.disconnect(rebootChanged);
   };
 }

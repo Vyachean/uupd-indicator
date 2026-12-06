@@ -62,7 +62,7 @@ export default class UupdIndicatorPreferences extends ExtensionPreferences {
 
     const rebootRow = new Adw.SwitchRow({
       title: _("Show restart-required status"),
-      subtitle: _("Keep the indicator visible when a system update is staged and a restart is required."),
+      subtitle: _("Show a prepared update and its restart requirement; current OS version remains available."),
     });
     settings.bind(SHOW_REBOOT_REQUIRED_KEY, rebootRow, "active", Gio.SettingsBindFlags.DEFAULT);
 

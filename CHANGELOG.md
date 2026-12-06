@@ -3,10 +3,10 @@
 ## v4 — In development
 
 - Show observed current and next-boot deployment versions when the source provides them; never use a build timestamp as the last update time.
-- Show the timestamp of a verified successful uupd process exit when available.
+- Retain the last observed successful uupd process exit across later attempts, unit unloads and sessions.
 - Open extension preferences directly from the indicator menu.
-- Distinguish unknown and failed timer status from healthy idle.
-- Optional GNOME notifications for observed failure and restart events, deduplicated across extension reloads and logins when event identity is available.
+- Distinguish unknown and failed timer status from healthy idle; failed timers remain visible in Auto. Keep current OS version independent of restart visibility.
+- Optional GNOME notifications for observed failure and restart events, deduplicated across extension reloads and logins when event identity is available. Do not repeat notifications solely on changes of identity namespace; isolate notification failures.
 - Explicit stable-release lookup in preferences using the optional curl utility, with a GitHub releases link and no automatic update installation.
 
 ## v3 — Deployment probe fix

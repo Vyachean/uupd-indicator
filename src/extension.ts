@@ -13,7 +13,7 @@ import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import { Extension } from "resource:///org/gnome/shell/extensions/extension.js";
 
 import { UupdIndicator } from "./lib/indicator.js";
-import { SETTINGS_SCHEMA_ID } from "./lib/settings.js";
+import { SETTINGS_SCHEMA_ID, readLastSuccessfulRun, connectRunHistory } from "./lib/settings.js";
 import { SystemdUupdStateProvider } from "./lib/systemdProvider.js";
 import { connectUpdateNotifications } from "./lib/notifications.js";
 import { IndicatorStateStore } from "./lib/state.js";
@@ -24,14 +24,16 @@ export default class UupdIndicatorExtension extends Extension {
   private _provider: SystemdUupdStateProvider | null = null;
   private _state: IndicatorStateStore | null = null;
   private _deploymentCoordinator: { destroy(): void; refresh(): void } | null = null;
+  private _disconnectHistory: (() => void) | null = null;
   private _disconnectNotifications: (() => void) | null = null;
   private _indicator: InstanceType<typeof UupdIndicator> | null = null;
 
   override enable(): void {
     try {
       this._settings = this.getSettings(SETTINGS_SCHEMA_ID);
-      const store = new IndicatorStateStore();
+      const store = new IndicatorStateStore(readLastSuccessfulRun(this._settings));
       this._state = store;
+      this._disconnectHistory = connectRunHistory(store, this._settings);
       this._disconnectNotifications = connectUpdateNotifications(store, this._settings, event => {
         if (event === "failed")
           Main.notify(this.gettext("Automatic update failed"), this.gettext("Check the update indicator for details."));
@@ -40,7 +42,7 @@ export default class UupdIndicatorExtension extends Extension {
       });
       const provider = new SystemdUupdStateProvider(store);
       this._provider = provider;
-      this._deploymentCoordinator = createDeploymentStatusCoordinator(store, this._settings);
+      this._deploymentCoordinator = createDeploymentStatusCoordinator(store);
       this._indicator = new UupdIndicator(0.0, "Uupd Activity Indicator");
       this._indicator.setOpenPreferences(() => this.openPreferences());
       this._indicator.setDeploymentRefresh(() => this._deploymentCoordinator?.refresh());
@@ -55,6 +57,8 @@ export default class UupdIndicatorExtension extends Extension {
   }
 
   override disable(): void {
+    this._disconnectHistory?.();
+    this._disconnectHistory = null;
     this._disconnectNotifications?.();
     this._disconnectNotifications = null;
     this._deploymentCoordinator?.destroy();

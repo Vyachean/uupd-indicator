@@ -20,7 +20,6 @@ import {
 import {
   createInitialState,
   deriveIndicatorState,
-  lastSuccessfulRun,
   type ExtensionState,
   type DerivedIndicatorState,
   type IndicatorStateStore,
@@ -99,7 +98,6 @@ type PopupRows = {
   exitStatus: ValueRow;
   lastRun: ValueRow;
   source: ValueRow;
-  lastChecked: ValueRow;
   currentVersion: ValueRow;
   pendingVersion: ValueRow;
   lastSuccessfulRun: ValueRow;
@@ -191,7 +189,6 @@ export const UupdIndicator = GObject.registerClass(
         exitStatus: createValueRow(),
         lastRun: createValueRow(),
         source: createValueRow(),
-        lastChecked: createValueRow(),
         currentVersion: createValueRow(),
         pendingVersion: createValueRow(),
         lastSuccessfulRun: createValueRow(),
@@ -343,7 +340,11 @@ export const UupdIndicator = GObject.registerClass(
 
     _setRowVisible(row: ValueRow, label: string, value: string | number | null | undefined): void {
       const visible = value !== null && value !== undefined && value !== "";
-      const text = visible ? String(value) : "";
+      const fullText = visible ? String(value) : "";
+      const bounded = row === this._rows.currentVersion || row === this._rows.pendingVersion;
+      const text = bounded && fullText.length > 48 ? `${fullText.slice(0, 47)}…` : fullText;
+      if (bounded && row.value.accessible_name !== fullText)
+        row.value.accessible_name = fullText;
       if (row.label.text !== label)
         row.label.text = label;
       if (row.value.text !== text)
@@ -365,11 +366,11 @@ export const UupdIndicator = GObject.registerClass(
       const { status, automaticUpdates, nextCheck } = this._rows;
 
       this._titleItem.label.text = _("Uupd Activity Indicator");
-      const statusLabel = derivedState.mode === "unavailable" ? _("Update service unavailable")
+      const statusLabel = derivedState.mode === "timer-failed" ? _("Update timer failed")
+        : derivedState.mode === "unavailable" ? _("Update service unavailable")
         : derivedState.mode === "unknown" ? _("Status unknown")
         : derivedState.serviceFailed ? _("Previous update failed (dismissed)")
         : derivedState.mode === "disabled" ? _("Automatic updates disabled")
-        : state.timerActiveState === "failed" ? _("Update timer failed")
         : state.timerActiveState === "inactive" ? _("Update timer stopped") : _("Idle");
       this._setRowVisible(status, _("Status"), statusLabel);
       this._setRowVisible(
@@ -388,18 +389,11 @@ export const UupdIndicator = GObject.registerClass(
     }
 
     _updateRebootRequiredPopup(state: ExtensionState): void {
-      const { status, source, lastChecked } = this._rows;
+      const { status, source } = this._rows;
 
       this._titleItem.label.text = _("Restart required");
       this._setRowVisible(status, _("Status"), _("Restart required to apply system update"));
       this._setRowVisible(source, _("Source"), state.deploymentStatusSource);
-      this._setRowVisible(
-        lastChecked,
-        _("Last checked"),
-        formatTimestamp(state.deploymentStatusCheckedAt
-          ? state.deploymentStatusCheckedAt * 1000
-          : null)
-      );
     }
 
     _updateUpdatingPopup(state: ExtensionState, derivedState: DerivedIndicatorState): void {
@@ -501,8 +495,9 @@ export const UupdIndicator = GObject.registerClass(
       this._updatePopup(state, derivedState);
       this._setRowVisible(this._rows.currentVersion, _("Current version"), state.deploymentDetails.currentVersion);
       this._setRowVisible(this._rows.pendingVersion, _("Next boot version"),
-        derivedState.mode === "reboot-required" ? state.deploymentDetails.pendingVersion : null);
-      this._setRowVisible(this._rows.lastSuccessfulRun, _("Last successful run"), formatTimestamp(lastSuccessfulRun(state)));
+        getShowRebootRequired(this._settings) && state.deploymentStatus === "reboot-required"
+          ? state.deploymentDetails.pendingVersion : null);
+      this._setRowVisible(this._rows.lastSuccessfulRun, _("Last successful run"), formatTimestamp(state.lastSuccessfulRunAt));
       this._syncElapsedTimer();
 
       if (!derivedState.visible) {

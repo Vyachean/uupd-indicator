@@ -159,7 +159,12 @@ export function parseRpmOstreeJson(json: unknown): DeploymentStatus {
 
 function safeLabel(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 && value.length <= 160
-    && !/[\r\n\t]/.test(value) ? value : null;
+    && !/[\\p{Cc}\\p{Cf}]/u.test(value) ? value : null;
+}
+
+function identity(kind: string, value: unknown): string | null {
+  const label = safeLabel(value);
+  return label === null ? null : `${kind}:${label}`;
 }
 
 export function rpmOstreeDetails(json: unknown): DeploymentDetails {
@@ -172,7 +177,7 @@ export function rpmOstreeDetails(json: unknown): DeploymentDetails {
   return {
     currentVersion: isRecord(booted) ? safeLabel(booted.version) : null,
     pendingVersion: isRecord(pending) ? safeLabel(pending.version) : null,
-    pendingId: isRecord(pending) ? safeLabel(pending.checksum) ?? safeLabel(pending.id) : null,
+    pendingId: isRecord(pending) ? identity("ostree", pending.checksum) ?? identity("deployment", pending.id) : null,
   };
 }
 
@@ -185,8 +190,8 @@ export function bootcDetails(json: unknown): DeploymentDetails {
   return {
     currentVersion: isRecord(booted) && isRecord(booted.image) ? safeLabel(booted.image.version) : null,
     pendingVersion: pending && isRecord(pending.image) ? safeLabel(pending.image.version) : null,
-    pendingId: (pending && isRecord(pending.ostree) ? safeLabel(pending.ostree.checksum) : null)
-      ?? (pending && isRecord(pending.image) ? safeLabel(pending.image.imageDigest) : null),
+    pendingId: (pending && isRecord(pending.ostree) ? identity("ostree", pending.ostree.checksum) : null)
+      ?? (pending && isRecord(pending.image) ? identity("image", pending.image.imageDigest) : null),
   };
 }
 
