@@ -43,10 +43,10 @@ stopHistory();
 assert(readLastSuccessfulRun(settings) === 456, "Persist last confirmed successful run");
 
 const errors = new IndicatorStateStore();
-let observed = false;
+const observation = { observed: false };
 const stopError = connectUpdateNotifications(errors, settings, () => { throw new Error("test notification failure"); });
-const stopObservation = errors.subscribe(() => { observed = true; });
+const stopObservation = errors.subscribe(() => { observation.observed = true; });
 errors.setSystemdState({serviceActiveState:"failed", serviceExecMainExitTimestamp:99999});
-assert(observed && errors.getState().serviceActiveState === "failed", "Notification failure must not interrupt other state subscribers");
+assert(observation.observed && errors.getState().serviceActiveState === "failed", "Notification failure must not interrupt other state subscribers");
 stopError();
 stopObservation();

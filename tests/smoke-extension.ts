@@ -56,10 +56,12 @@ function* exerciseAnimationPreferences(settings: Gio.Settings) {
 
 function assertPopupValueRow(rowName: string, expectedLabel: string, expectedValue: string, message: string) {
   const row = getRow(requireValue(currentIndicator(), "Indicator should exist"), rowName);
-  assert(row.item.visible === true, `${message}: row should be visible`);
+  assert(row.item.visible, `${message}: row should be visible`);
   assert(row.label.text === expectedLabel, `${message}: expected label '${expectedLabel}', got '${row.label.text}'`);
   assert(row.value.text === expectedValue, `${message}: expected value '${expectedValue}', got '${row.value.text}'`);
 }
+
+const messages = () => Main.messageTray.getSources().flatMap(source => source.notifications);
 
 export function* run() {
   yield Scripting.waitLeisure();
@@ -372,7 +374,6 @@ export function* run() {
   settings.set_boolean("notify-events", true);
   setState({timerUnitFileState:"enabled",serviceActiveState:"failed",serviceExecMainExitTimestamp:123456789,
     deploymentStatus:"reboot-required",details:{currentVersion:"45.1",pendingVersion:"45.2",pendingId:"ostree:smoke"}});
-  const messages = () => Main.messageTray.getSources().flatMap(source => source.notifications);
   const failure = messages().filter(n => n.title === "Automatic update failed");
   const restart = messages().filter(n => n.title === "Restart required");
   assert(failure.length === 1 && restart.length === 1, "GNOME must receive both identified notifications");
@@ -387,7 +388,7 @@ export function* run() {
 
   const removedIndicator = currentIndicator();
   assert(!removedIndicator, "Indicator should be removed from status area after disable");
-  assert(indicator._destroyed === true, "Indicator should be destroyed after disable");
+  assert(indicator._destroyed, "Indicator should be destroyed after disable");
   assert(indicator._iconAnimation === null, "Indicator animation should be cleaned up after disable");
 
   enableExtension();
@@ -398,7 +399,7 @@ export function* run() {
   disableExtension();
   yield Scripting.waitLeisure();
   assert(!currentIndicator(), "Indicator should be removed after the second disable");
-  assert(reenabledIndicator._destroyed === true, "Re-enabled indicator should be destroyed on disable");
+  assert(reenabledIndicator._destroyed, "Re-enabled indicator should be destroyed on disable");
   assert(reenabledIndicator._iconAnimation === null, "Re-enabled indicator animation should be cleaned up on disable");
 }
 

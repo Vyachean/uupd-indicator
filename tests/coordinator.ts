@@ -219,16 +219,17 @@ function createProvider(): TestProvider {
   assert(cancelSignalCount === 1, "Destroy should emit exactly one cancellation for the in-flight check");
 }
 
+const mockCancelledCheck = (cancellable: Cancellable): Promise<DeploymentCheckResult> => new Promise<DeploymentCheckResult>((_resolve, reject) => {
+  cancellable.connect(() => reject(new Error("cancelled")));
+});
+
 // --- Test 8: Destroyed coordinator ignores cancelled check rejection ---
 {
   const provider = createProvider();
-  const mockCheck = (cancellable: Cancellable): Promise<DeploymentCheckResult> => new Promise<DeploymentCheckResult>((_resolve, reject) => {
-    cancellable.connect(() => reject(new Error("cancelled")));
-  });
 
   const coordinator = createDeploymentStatusCoordinator(provider, {
     minCheckIntervalMs: 0,
-    checkDeploymentStatus: mockCheck,
+    checkDeploymentStatus: mockCancelledCheck,
   });
 
   coordinator.destroy();
@@ -238,10 +239,11 @@ function createProvider(): TestProvider {
   assert(nonUnknown.length === 0, "Destroyed coordinator should not apply cancelled check results");
 }
 
- // Verify only relevant property changes are considered.
+const signal = (changed: Record<string, GLib.Variant>, invalidated: string[] = []) =>
+  new GLib.Variant("(sa{sv}as)", ["org.projectatomic.rpmostree1.Sysroot", changed, invalidated]);
+
+// Verify only relevant property changes are considered.
 {
-  const signal = (changed: Record<string, GLib.Variant>, invalidated: string[] = []) =>
-    new GLib.Variant("(sa{sv}as)", ["org.projectatomic.rpmostree1.Sysroot", changed, invalidated]);
   assert(!hasDeploymentChange(signal({ ActiveTransaction: new GLib.Variant("s", "") })), "Unrelated property must not trigger");
   assert(hasDeploymentChange(signal({ Deployments: new GLib.Variant("aa{sv}", []) })), "Changed deployments must trigger");
   assert(hasDeploymentChange(signal({}, ["Deployments"])), "Invalidated deployments must trigger");

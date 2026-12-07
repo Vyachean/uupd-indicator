@@ -13,7 +13,7 @@ const another = new Gio.Settings({ settings_schema: schema });
 settings.reset(VISIBILITY_MODE_KEY);
 settings.reset(SHOW_REBOOT_REQUIRED_KEY);
 assert(getVisibilityMode(settings) === "auto", "schema defaults to Auto");
-assert(getShowRebootRequired(settings) === true, "schema defaults to restart notices enabled");
+assert(getShowRebootRequired(settings), "schema defaults to restart notices enabled");
 assert(getVisibilityMode(null) === "auto" && getShowRebootRequired(null), "construction defaults");
 let visibilityChanges = 0;
 let restartChanges = 0;

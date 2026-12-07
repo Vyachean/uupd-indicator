@@ -85,10 +85,10 @@ function waitFor(predicate: () => boolean, description: string, timeoutMs = 5000
 }
 
 const reads = { timer: 0, service: 0 };
-function makePropertyGetter(properties: Map<string, PropertyValue>): NonNullable<Parameters<Gio.DBusConnection["register_object"]>[3]> {
-  return (_connection, _sender, _path, _interfaceName, propertyName) => {
-    if (_path === TIMER_PATH) reads.timer++;
-    else if (_path === SERVICE_PATH) reads.service++;
+function makePropertyGetter(properties: Map<string, PropertyValue>) {
+  return (_connection: Gio.DBusConnection, _sender: string, objectPath: string, _interfaceName: string, propertyName: string): GLib.Variant => {
+    if (objectPath === TIMER_PATH) reads.timer++;
+    else if (objectPath === SERVICE_PATH) reads.service++;
     const value = properties.get(propertyName);
     if (value === undefined)
       throw new Error(`No mock systemd property named ${propertyName}`);
@@ -158,16 +158,16 @@ const registrationIds = registeredObjects.map(([path, interfaceName, properties]
   ),
 );
 
-let subscriber: string | null = null;
+const subscription: { sender: string | null } = { sender: null };
 let missingService = false;
 let failTimerFileRead = false;
 const managerPath = "/org/freedesktop/systemd1";
 const managerIface = "org.freedesktop.systemd1.Manager";
 registrationIds.push(connection.register_object(managerPath,
   requireValue(nodeInfo.lookup_interface(managerIface), "Mock interface must exist"),
-  (_conn, sender, _path, _iface, method, args, invocation) => {
+  (_conn: Gio.DBusConnection, sender: string, _path: string, _iface: string, method: string, args: GLib.Variant, invocation: Gio.DBusMethodInvocation) => {
     if (method === "Subscribe") {
-      subscriber = sender;
+      subscription.sender = sender;
       invocation.return_value(new GLib.Variant("()", []));
     } else if (method === "GetUnitFileState") {
       const unit = args.get_child_value(0).get_string()[0];
@@ -184,7 +184,7 @@ registrationIds.push(connection.register_object(managerPath,
   }, null, null));
 function changeFileState(value: string) {
   timerUnitProperties.set("UnitFileState", value);
-  assert(subscriber, "Manager.Subscribe must precede file signals");
+  assert(subscription.sender, "Manager.Subscribe must precede file signals");
   connection.emit_signal(null, managerPath, managerIface, "UnitFilesChanged", new GLib.Variant("()", []));
 }
 
@@ -233,7 +233,7 @@ try {
       "Enabled waiting timer plus successful inactive oneshot service should remain idle/hidden",
     );
 
-    assert(subscriber && subscriber !== connection.get_unique_name(), "Use a private subscribed connection");
+    assert(subscription.sender && subscription.sender !== connection.get_unique_name(), "Use a private subscribed connection");
     failTimerFileRead = true;
     changeFileState("disabled");
     await waitFor(() => store.getState().timerUnitFileState === null, "failed file-state read clears stale value");
@@ -242,7 +242,7 @@ try {
       return state.timerUnitFileState === "disabled" && !isTimerEnabled(state);
     }, "an enabled timer changing to disabled to clear the cached enabled flag without restarting the provider");
     assert(
-      deriveIndicatorState(store.getState()).timerEnabled === false,
+      !deriveIndicatorState(store.getState()).timerEnabled,
       "Disabled UnitFileState should immediately clear the derived enabled flag",
     );
 
@@ -350,11 +350,11 @@ try {
       new GLib.VariantType("(u)"), Gio.DBusCallFlags.NONE, 5000, null);
     await waitFor(() => store.getState().serviceActiveState === null
       && !isTimerEnabled(store.getState()), "owner loss clearing snapshot");
-    subscriber = null;
+    subscription.sender = null;
     connection.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus",
       "org.freedesktop.DBus", "RequestName", new GLib.Variant("(su)", [DBUS_NAME, 0]),
       new GLib.VariantType("(u)"), Gio.DBusCallFlags.NONE, 5000, null);
-    await waitFor(() => subscriber !== null && store.getState().serviceActiveState === "failed",
+    await waitFor(() => subscription.sender !== null && store.getState().serviceActiveState === "failed",
       "owner reacquisition restoring subscribed snapshot");
     console.info("Systemd adapter D-Bus integration checks passed");
   } finally {
