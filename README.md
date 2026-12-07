@@ -1,6 +1,6 @@
 # Uupd Activity Indicator
 
-`uupd-indicator` is a passive GNOME Shell extension for systems using Universal Blue Update. **Bluefin with GNOME Shell 51** is the primary development and acceptance target. Other GNOME 51 systems with equivalent uupd integration are candidates; exact v5 real-host verification is still pending. See the [compatibility matrix](docs/compatibility.md) for verified evidence, prerequisites and limits. It reflects the existing `uupd.service` and `uupd.timer` state in the top bar; it does not manage updates, start updates, or block them.
+`uupd-indicator` is a passive GNOME Shell extension for systems using Universal Blue Update. **Bluefin with GNOME Shell 51** is the primary development and acceptance target. Other GNOME 51 systems with equivalent uupd integration are candidates; exact v6 real-host verification is still pending. See the [compatibility matrix](docs/compatibility.md) for verified evidence, prerequisites and limits. It reflects the existing `uupd.service` and `uupd.timer` state in the top bar; it does not manage updates, start updates, or block them.
 
 Bluefin performs routine updates quietly in the background. The indicator gives users a small amount of context when that work may explain temporary system load, while keeping the automatic update workflow intact.
 

@@ -10,7 +10,7 @@ The primary runtime target is Bluefin with GNOME Shell 51. Other systems with eq
 | Systemd adapter simulation | `tests/systemd-provider-dbus.ts` (run by `scripts/ci-static.sh`) | D-Bus property mapping and state changes against a fake private systemd service | The host's actual systemd manager or unit state |
 | Indicator smoke | `./scripts/run-smoke-test.sh` | Packaged extension startup and behavior in GNOME Shell 51 test tooling with controlled state-store snapshots | A real desktop session, actual systemd units, or real update behavior |
 | Preferences smoke | Set `SMOKE_ARCHIVE` to the packaged ZIP and `SMOKE_TEST_SCRIPT=test-artifacts/tests/prefs-smoke.js` when running `./scripts/run-smoke-test.sh` | Shell accepts the preferences request; a separate GTK/Adwaita window with the expected title appears and closes | Preference interaction/persistence, a real desktop session, or Bluefin GNOME 51 integration |
-| Lifecycle smoke | Set `SMOKE_ARCHIVE` to the packaged ZIP and `SMOKE_TEST_SCRIPT=test-artifacts/tests/lifecycle-smoke.js` when running `./scripts/run-smoke-test.sh` | Five enable/disable cycles, teardown assertions, and bounded `WeakRef` collection after `System.gc()` | Long-running behavior on a user's desktop or proof against all resource retention |
+| Lifecycle smoke | Set `SMOKE_ARCHIVE` to the packaged ZIP and `SMOKE_TEST_SCRIPT=test-artifacts/tests/lifecycle-smoke.js` when running `./scripts/run-smoke-test.sh` | Five synthetic pulse enable/disable cycles plus a separate production-owned backend teardown scenario on the private bus, teardown assertions, and bounded `WeakRef` collection after `System.gc()` | Long-running behavior on a user's desktop or proof against all resource retention |
 | Host acceptance | Steps below on Bluefin GNOME Shell 51 | Behavior in the target logged-in desktop and its real D-Bus/systemd environment | Update states that were not naturally observed during the run |
 
 Run the static workflow locally with:
@@ -104,7 +104,7 @@ Run these steps in a real logged-in Bluefin GNOME Shell 51 session. They are obs
 
 6. Record nonpersonal environment metadata (for example, `Bluefin 45` / `GNOME Shell 51.1` when confirmed), extension version/commit, install source, static/smoke results, observed behavior, and read-only unit/deployment states. If update-running, failed, or restart-required states were not encountered naturally, record them as not observed. Do not include usernames or raw console transcripts.
 
-For a read-only diagnostic report, `./scripts/collect-host-diagnostics.sh` writes a timestamped Markdown file in the repository root. By default it does not change the installation path, extension enabled state or start `uupd.service`. Set `SMOKE_TOGGLE=1` to explicitly disable and re-enable an already enabled extension as a load check. Review the generated report for sensitive host details before sharing it. `INSTALL_SYMLINK=1` changes the installed extension path and is not needed for ordinary acceptance.
+For a read-only diagnostic report, `./scripts/collect-host-diagnostics.sh` writes a timestamped Markdown file in the repository root. By default it does not change the installation path, extension enabled state or start `uupd.service`. Set `SMOKE_TOGGLE=1` to explicitly disable and re-enable an already enabled extension as a load check. Review the generated report for sensitive host details before sharing it. The former `INSTALL_SYMLINK` mode is rejected; use the verified installer (`just install` or `just update`).
 
 ## Architecture and status signals
 

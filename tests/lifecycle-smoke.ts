@@ -1,5 +1,5 @@
 import { assert, requireValue } from "./assert.js";
-import { settleShell, smokeCheckpoint, waitForIndicatorPresence, markSmokeCompleted, UUID, currentIndicator, currentExtension, enableExtension, disableExtension, type TestExtension, type TestProvider, type TestIndicator } from "./shell-test-boundary.js";
+import { settleShell, smokeCheckpoint, waitForIndicatorPresence, markSmokeCompleted, UUID, currentIndicator, currentExtension, enableExtension, disableExtension, type TestExtension, type TestProvider, type TestIndicator, type Coordinator } from "./shell-test-boundary.js";
 import System from "system";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as Scripting from "resource:///org/gnome/shell/ui/scripting.js";
@@ -72,6 +72,7 @@ interface RetiredObjects {
   iteration: number;
   indicator: WeakRef<TestIndicator>;
   provider: WeakRef<TestProvider>;
+  coordinator?: WeakRef<Coordinator>;
 }
 
 function retainedObjects(retired: RetiredObjects[]): string[] {
@@ -81,6 +82,8 @@ function retainedObjects(retired: RetiredObjects[]): string[] {
       retained.push(`indicator #${entry.iteration}`);
     if (entry.provider.deref() !== undefined)
       retained.push(`provider #${entry.iteration}`);
+    if (entry.coordinator?.deref() !== undefined)
+      retained.push(`coordinator #${entry.iteration}`);
   }
   return retained;
 }
@@ -125,10 +128,49 @@ async function retireIteration(iteration: number): Promise<RetiredObjects> {
   return retired;
 }
 
+// Unlike the synthetic pulse scenario, leave both native backends owned by
+// the extension until the production disable() call. The runner provides
+// an isolated system bus; no real OS update service is contacted.
+async function retireLiveBackends(): Promise<RetiredObjects> {
+  const extension = requireValue(currentExtension(), "Extension should exist");
+  const provider = requireValue(extension._provider, "Live provider unavailable");
+  const coordinator = requireValue(extension._deploymentCoordinator, "Live coordinator unavailable");
+  const indicator = requireValue(extension._indicator, "Live indicator unavailable");
+  const store = requireValue(extension._state, "Live store unavailable");
+  for (let attempt = 0; attempt < 50 && !provider._bus; attempt++)
+    await Scripting.sleep(100);
+  assert(provider._bus && provider._watchId && provider._signalIds.length > 0,
+    "Provider must own a native connection and subscriptions before disable");
+  const cancellable = requireValue(provider._initCancellable, "Provider cancellable unavailable");
+  assert(!cancellable.is_cancelled() && !provider._destroyed, "Provider must still be active");
+  coordinator.refresh();
+  const retired = { iteration: 0, indicator: new WeakRef(indicator), provider: new WeakRef(provider),
+    coordinator: new WeakRef(coordinator) };
+  let updates = 0;
+  const unsubscribe = store.subscribe(() => { updates++; });
+  try {
+    disableExtension();
+    await waitForIndicatorPresence(false);
+    checkTeardown(extension, provider, indicator);
+    assert(cancellable.is_cancelled(), "Production disable must cancel the live provider");
+    coordinator.refresh();
+    await Scripting.sleep(500);
+    assert(updates === 0, "Retired backends must not mutate the old store after disable");
+  } finally {
+    unsubscribe();
+  }
+  return retired;
+}
+
 export async function run() {
   smokeCheckpoint("Started lifecycle-smoke.ts");
   await waitForIndicatorPresence(true);
   const retired: RetiredObjects[] = [];
+  smokeCheckpoint("Checking production-owned backend teardown");
+  retired.push(await retireLiveBackends());
+  await collectRetiredObjects(retired);
+  enableExtension();
+  await waitForIndicatorPresence(true);
 
   for (let iteration = 1; iteration <= ITERATIONS; iteration++) {
     smokeCheckpoint(`Lifecycle iteration ${iteration}/${ITERATIONS}`);
