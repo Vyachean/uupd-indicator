@@ -1,5 +1,5 @@
 import { assert, requireValue } from "./assert.js";
-import { UUID, currentIndicator } from "./shell-test-boundary.js";
+import { markSmokeCompleted, UUID, currentIndicator } from "./shell-test-boundary.js";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as Scripting from "resource:///org/gnome/shell/ui/scripting.js";
 
@@ -12,8 +12,8 @@ function findPreferencesWindow() {
     .find(window => window?.get_title() === EXPECTED_TITLE) ?? null;
 }
 
-export function* run() {
-  yield Scripting.waitLeisure();
+export async function run() {
+  await Scripting.waitLeisure();
 
   const extension = Main.extensionManager.lookup(UUID);
   assert(extension, `Extension ${UUID} should be enabled before opening preferences`);
@@ -23,7 +23,7 @@ export function* run() {
 
   let preferencesWindow = null;
   for (let attempt = 0; attempt < 50; attempt++) {
-    yield Scripting.sleep(100);
+    await Scripting.sleep(100);
     preferencesWindow = findPreferencesWindow();
     if (preferencesWindow)
       break;
@@ -37,9 +37,11 @@ export function* run() {
 
   window.delete(global.get_current_time());
   for (let attempt = 0; attempt < 50; attempt++) {
-    yield Scripting.sleep(100);
-    if (!findPreferencesWindow())
+    await Scripting.sleep(100);
+    if (!findPreferencesWindow()) {
+      markSmokeCompleted();
       return;
+    }
   }
 
   throw new Error("Preferences window should close after the smoke test requests dismissal");

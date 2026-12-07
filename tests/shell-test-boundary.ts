@@ -1,4 +1,5 @@
 import Gio from "gi://Gio";
+import GLib from "gi://GLib";
 import St from "gi://St";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import type { IndicatorStateStore } from "../src/lib/state.js";
@@ -137,4 +138,11 @@ export function enableExtension(): void {
 export function disableExtension(): void {
   if (thenable(Main.extensionManager.disableExtension(UUID)))
     throw new Error("Expected synchronous GNOME Shell disableExtension()");
+}
+
+/** Mark success only after the async scenario has reached its last assertion. */
+export function markSmokeCompleted(): void {
+  const path = requireValue(GLib.getenv("UUPD_SMOKE_COMPLETION"), "Smoke completion path is missing");
+  if (!GLib.file_set_contents(path, "completed\n"))
+    throw new Error("Could not record smoke completion");
 }

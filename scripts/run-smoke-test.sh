@@ -84,6 +84,7 @@ export XDG_RUNTIME_DIR="$runtime_dir"
 export XDG_DATA_HOME="$runtime_dir/data"
 export XDG_CONFIG_HOME="$runtime_dir/config"
 export XDG_CACHE_HOME="$runtime_dir/cache"
+export UUPD_SMOKE_COMPLETION="$runtime_dir/smoke-completed"
 trap cleanup EXIT
 
 system_bus_address_file="$runtime_dir/system-bus.address"
@@ -109,3 +110,5 @@ command=(
 )
 
 dbus-run-session -- "${command[@]}"
+[ -f "$UUPD_SMOKE_COMPLETION" ] || fail "smoke script exited without completing its assertions: $TEST_SCRIPT"
+printf 'Completed all smoke assertions: %s\n' "$TEST_SCRIPT"

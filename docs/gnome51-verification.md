@@ -128,7 +128,7 @@ For Shell 51 porting and review, consult the [GNOME Shell 51 extension upgrade g
 ./scripts/run-smoke-test.sh
 ```
 
-The smoke script packages the extension and runs it in a separate `gnome-shell-test-tool` environment with fake state-store snapshots from `tests/smoke-extension.ts`. It does not start `uupd.service` or trigger real updates. A container may fail before extension startup because it lacks host session services; treat that result as diagnostic, not target-host acceptance.
+The runner requires a completion marker written only after all assertions finish; a zero exit status alone is insufficient. The GNOME Shell 51 scripting API awaits an async run() function, not a generator. The smoke script packages the extension and runs it in a separate `gnome-shell-test-tool` environment with fake state-store snapshots from `tests/smoke-extension.ts`. It does not start `uupd.service` or trigger real updates. A container may fail before extension startup because it lacks host session services; treat that result as diagnostic, not target-host acceptance.
 
 Do not start `uupd.service` manually to test the indicator: it may perform an actual system update. Do not toggle automatic updates to manufacture a test state. Observe update-related states only when they occur naturally, or use the fake-state smoke test.
 

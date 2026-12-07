@@ -1,5 +1,5 @@
 import { assert, requireValue } from "./assert.js";
-import { UUID, currentIndicator, currentExtension, enableExtension, disableExtension, type TestExtension, type TestProvider, type TestIndicator } from "./shell-test-boundary.js";
+import { markSmokeCompleted, UUID, currentIndicator, currentExtension, enableExtension, disableExtension, type TestExtension, type TestProvider, type TestIndicator } from "./shell-test-boundary.js";
 import System from "system";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as Scripting from "resource:///org/gnome/shell/ui/scripting.js";
@@ -14,18 +14,18 @@ function findPrefsWindow() {
     .find(window => window?.get_title() === EXPECTED_PREFS_TITLE) ?? null;
 }
 
-function* openAndClosePrefs() {
+async function openAndClosePrefs() {
   assert(Main.extensionManager.openExtensionPrefs(UUID, "", {}), "GNOME should accept the preferences request");
   let window = null;
   for (let attempt = 0; attempt < 50; attempt++) {
-    yield Scripting.sleep(100);
+    await Scripting.sleep(100);
     window = findPrefsWindow();
     if (window)
       break;
   }
   requireValue(window, "Preferences window should appear on every lifecycle iteration").delete(global.get_current_time());
   for (let attempt = 0; attempt < 50; attempt++) {
-    yield Scripting.sleep(100);
+    await Scripting.sleep(100);
     if (!findPrefsWindow())
       return;
   }
@@ -68,12 +68,12 @@ function checkTeardown(extension: TestExtension, provider: TestProvider, indicat
   "Extension disable should release its owned provider, coordinator, indicator, and settings");
 }
 
-function* collectRetiredObjects(retiredReferences: WeakRef<TestIndicator | TestProvider>[]) {
+async function collectRetiredObjects(retiredReferences: WeakRef<TestIndicator | TestProvider>[]) {
   // GJS's System.gc() is exposed by its built-in `system` module. The bounded
   // wait allows cancelled D-Bus proxy callbacks and Shell idle work to settle.
   for (let attempt = 0; attempt < 20; attempt++) {
     System.gc();
-    yield Scripting.sleep(100);
+    await Scripting.sleep(100);
     if (retiredReferences.every(reference => reference.deref() === undefined))
       return;
   }
@@ -81,32 +81,32 @@ function* collectRetiredObjects(retiredReferences: WeakRef<TestIndicator | TestP
   throw new Error(`${retainedCount} retired indicator/provider objects remained reachable after forced GC`);
 }
 
-export function* run() {
-  yield Scripting.waitLeisure();
+export async function run() {
+  await Scripting.waitLeisure();
   const retiredReferences: WeakRef<TestIndicator | TestProvider>[] = [];
 
   for (let iteration = 1; iteration <= ITERATIONS; iteration++) {
     let extension: TestExtension | null = requireValue(currentExtension(), "Extension should exist");
     assert(currentIndicator(), `Extension should start enabled at iteration ${iteration}`);
     let { provider, indicator }: { provider: TestProvider | null; indicator: TestIndicator | null } = prepareActivePulse(extension);
-    yield Scripting.waitLeisure();
+    await Scripting.waitLeisure();
     assert(indicator.visible, "Active update should display the indicator before teardown");
     assert(indicator._iconAnimation, "Active update should hold a pulse source before teardown");
 
     indicator.menu.open();
-    yield Scripting.waitLeisure();
+    await Scripting.waitLeisure();
     assert(indicator.menu.isOpen, "Indicator menu should open while enabled");
     indicator.menu.close();
-    yield Scripting.waitLeisure();
+    await Scripting.waitLeisure();
     assert(!indicator.menu.isOpen, "Indicator menu should close cleanly");
 
     if (iteration === 1 || iteration === ITERATIONS)
-      yield* openAndClosePrefs();
+      await openAndClosePrefs();
 
     const retiredIndicator = new WeakRef(indicator);
     const retiredProvider = new WeakRef(provider);
     disableExtension();
-    yield Scripting.waitLeisure();
+    await Scripting.waitLeisure();
     checkTeardown(extension, provider, indicator);
     retiredReferences.push(retiredIndicator, retiredProvider);
 
@@ -116,10 +116,11 @@ export function* run() {
     indicator = null;
     if (iteration < ITERATIONS)
       enableExtension();
-    yield Scripting.waitLeisure();
-    yield* collectRetiredObjects(retiredReferences);
+    await Scripting.waitLeisure();
+    await collectRetiredObjects(retiredReferences);
     console.info(`Lifecycle iteration ${iteration}/${ITERATIONS}: destroyed references collected`);
   }
+  markSmokeCompleted();
 }
 
 export function finish() {

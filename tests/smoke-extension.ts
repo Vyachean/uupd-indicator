@@ -1,5 +1,5 @@
 import { assert, requireValue } from "./assert.js";
-import { UUID, currentIndicator, currentExtension, enableExtension, disableExtension, getRow } from "./shell-test-boundary.js";
+import { markSmokeCompleted, UUID, currentIndicator, currentExtension, enableExtension, disableExtension, getRow } from "./shell-test-boundary.js";
 import type { DeploymentUpdate, SystemdState, VisibilityMode } from "../src/lib/state.js";
 import Gio from "gi://Gio";
 import St from "gi://St";
@@ -28,29 +28,29 @@ function assertPulsing(expectedPulsing: boolean, message: string) {
   assert(Boolean(indicator?._iconAnimation) === (expectedPulsing && motionAllowed), message);
 }
 
-function* exerciseAnimationPreferences(settings: Gio.Settings) {
+async function exerciseAnimationPreferences(settings: Gio.Settings) {
   const originalValue = settings.get_boolean("enable-animations");
   const reducedMotionActive = St.Settings.get().reduced_motion === St.ReducedMotion.REDUCE;
 
   try {
     settings.set_boolean("enable-animations", true);
-    yield Scripting.waitLeisure();
+    await Scripting.waitLeisure();
     assert(St.Settings.get().enable_animations, "Shell should report enabled animations after the preference change");
     assertPulsing(!reducedMotionActive, "Updates should pulse unless reduced motion is active");
 
     settings.set_boolean("enable-animations", false);
-    yield Scripting.waitLeisure();
+    await Scripting.waitLeisure();
     assert(!St.Settings.get().enable_animations, "Shell should report disabled animations after the preference change");
     assertPulsing(false, "Disabling Shell animations should stop the update pulse");
 
     settings.set_boolean("enable-animations", true);
-    yield Scripting.waitLeisure();
+    await Scripting.waitLeisure();
     assertPulsing(!reducedMotionActive, "Enabling Shell animations should resume the pulse unless reduced motion is active");
   } finally {
     // The runner uses a private XDG_CONFIG_HOME, but restore the test value as well
     // so later tests in the same session see the original setting.
     settings.set_boolean("enable-animations", originalValue);
-    yield Scripting.waitLeisure();
+    await Scripting.waitLeisure();
   }
 }
 
@@ -63,8 +63,8 @@ function assertPopupValueRow(rowName: string, expectedLabel: string, expectedVal
 
 const messages = () => Main.messageTray.getSources().flatMap(source => source.notifications);
 
-export function* run() {
-  yield Scripting.waitLeisure();
+export async function run() {
+  await Scripting.waitLeisure();
 
   const indicator = requireValue(currentIndicator(), "Indicator was not added to Main.panel.statusArea");
   const extension = requireValue(currentExtension(), "Could not locate the enabled extension instance");
@@ -94,13 +94,13 @@ export function* run() {
 
     serviceActiveState: "active",
   });
-  yield Scripting.waitLeisure();
+  await Scripting.waitLeisure();
   assertIndicatorVisibility(true, "Active service must be visible even when timer configuration is unknown");
   assertPulsing(true, "Active service with unknown timer should pulse");
   assertPopupValueRow("automaticUpdates", "Automatic updates", "Unknown", "Do not report unknown timer as disabled");
 
   setState({ serviceActiveState: "active", timerUnitFileState: "disabled", timerActiveState: "inactive" });
-  yield Scripting.waitLeisure();
+  await Scripting.waitLeisure();
   assertIndicatorVisibility(true, "Active service must be visible even when timer is disabled");
   assertPopupValueRow("automaticUpdates", "Automatic updates", "Disabled", "Preserve disabled timer status");
 
@@ -110,22 +110,22 @@ export function* run() {
     serviceActiveState: "active",
     timerUnitFileState: "enabled",
   });
-  yield Scripting.waitLeisure();
+  await Scripting.waitLeisure();
   assertIndicatorVisibility(true, "Indicator should be visible when timer is enabled and service is active");
   assertPulsing(true, "Indicator should pulse when service is active");
   assertIconName("folder-download-symbolic", "Indicator should use the download icon while updating");
   assertPopupValueRow("status", "Status", "Updating", "Updating popup should use a neutral status row");
   for (const timerActiveState of ["inactive", "failed", null]) {
     setState({ serviceActiveState: "active", timerUnitFileState: "enabled", timerActiveState });
-    yield Scripting.waitLeisure();
+    await Scripting.waitLeisure();
     assertPopupValueRow("automaticUpdates", "Automatic updates", timerActiveState === null ? "Enabled, runtime status unknown" : "Enabled, not running", "Updating must preserve timer runtime status");
   }
   setState({ serviceActiveState: "active", timerUnitFileState: "disabled", timerActiveState: "active" });
-  yield Scripting.waitLeisure();
+  await Scripting.waitLeisure();
   assertPopupValueRow("automaticUpdates", "Automatic updates", "Disabled, currently running", "Disabled timer may still be running");
   setState({ serviceActiveState: "active", timerUnitFileState: "enabled" });
-  yield Scripting.waitLeisure();
-  yield* exerciseAnimationPreferences(new Gio.Settings({ schema_id: "org.gnome.desktop.interface" }));
+  await Scripting.waitLeisure();
+  await exerciseAnimationPreferences(new Gio.Settings({ schema_id: "org.gnome.desktop.interface" }));
 
   setState({
 
@@ -133,7 +133,7 @@ export function* run() {
     serviceActiveState: "active",
     timerUnitFileState: "static",
   });
-  yield Scripting.waitLeisure();
+  await Scripting.waitLeisure();
   assertIndicatorVisibility(true, "Observed service activity is independent of a static timer unit");
 
   setState({
@@ -142,7 +142,7 @@ export function* run() {
     serviceActiveState: "activating",
     timerUnitFileState: "enabled",
   });
-  yield Scripting.waitLeisure();
+  await Scripting.waitLeisure();
   assertIndicatorVisibility(true, "Indicator should be visible when timer is enabled and service is activating");
   assertPulsing(true, "Indicator should pulse when service is activating");
 
@@ -153,7 +153,7 @@ export function* run() {
     serviceActiveState: "active",
     timerUnitFileState: "enabled",
   });
-  yield Scripting.waitLeisure();
+  await Scripting.waitLeisure();
   assertIndicatorVisibility(true, "Updating should have priority over reboot-required");
   assertPulsing(true, "Updating should keep pulsing when reboot-required is also present");
   assertIconName("folder-download-symbolic", "Updating should keep the download icon when reboot-required is also present");
@@ -165,19 +165,19 @@ export function* run() {
     timerUnitFileState: "enabled",
     deploymentStatus: "reboot-required",
   });
-  yield Scripting.waitLeisure();
+  await Scripting.waitLeisure();
   assertIndicatorVisibility(true, "Indicator should be visible in auto mode when reboot-required is enabled");
   assertPulsing(false, "Indicator should not pulse for reboot-required");
   assertIconName("system-reboot-symbolic", "Indicator should use the reboot icon when restart is required");
   store.updateDeploymentStatus({ status: "reboot-required", source: "rpm-ostree", checkedAt: 1,
     details: {currentVersion: "45.1", pendingVersion: "45.2", pendingId: "new"} });
-  yield Scripting.waitLeisure();
+  await Scripting.waitLeisure();
   assertPopupValueRow("currentVersion", "Current version", "45.1", "Display the booted version");
   assertPopupValueRow("pendingVersion", "Next boot version", "45.2", "Display the pending version");
   assert(indicator._preferencesItem.visible, "Preferences action must remain available");
 
   setShowRebootRequired(false);
-  yield Scripting.waitLeisure();
+  await Scripting.waitLeisure();
   assertIndicatorVisibility(false, "Indicator should hide reboot-required state in auto mode when the setting is disabled");
 
   setShowRebootRequired(true);
@@ -190,7 +190,7 @@ export function* run() {
     timerUnitFileState: "enabled",
     deploymentStatus: "reboot-required",
   });
-  yield Scripting.waitLeisure();
+  await Scripting.waitLeisure();
   assertIndicatorVisibility(true, "Failed state should still be visible when reboot-required is also present");
   assertPulsing(false, "Failed state should not pulse when reboot-required is also present");
   assertIconName("dialog-warning-symbolic", "Failed state should have priority over reboot-required");
@@ -201,7 +201,7 @@ export function* run() {
     serviceActiveState: "inactive",
     timerUnitFileState: "enabled",
   });
-  yield Scripting.waitLeisure();
+  await Scripting.waitLeisure();
   assertIndicatorVisibility(false, "Indicator should be hidden when timer is enabled and service is inactive");
   assertPulsing(false, "Indicator should stop pulsing when service is inactive");
 
@@ -213,14 +213,14 @@ export function* run() {
     serviceExecMainStatus: 1,
     timerUnitFileState: "enabled",
   });
-  yield Scripting.waitLeisure();
+  await Scripting.waitLeisure();
   assertIndicatorVisibility(true, "Indicator should be visible when timer is enabled and service is failed");
   assertPulsing(false, "Indicator should not pulse when service is failed");
   assertIconName("dialog-warning-symbolic", "Indicator should use the warning icon when service is failed");
   assertPopupValueRow("state", "State", "Failed", "Failed popup should keep the diagnostic service state row");
 
   indicator._dismissItem.activate(0);
-  yield Scripting.waitLeisure();
+  await Scripting.waitLeisure();
   assertIndicatorVisibility(false, "Indicator should hide failed state after dismiss for the current session");
 
   setState({
@@ -229,7 +229,7 @@ export function* run() {
     serviceActiveState: "inactive",
     timerUnitFileState: "enabled",
   });
-  yield Scripting.waitLeisure();
+  await Scripting.waitLeisure();
   assertIndicatorVisibility(false, "Indicator should remain hidden after a non-failed state change");
 
   setState({
@@ -240,7 +240,7 @@ export function* run() {
     serviceExecMainStatus: 2,
     timerUnitFileState: "enabled",
   });
-  yield Scripting.waitLeisure();
+  await Scripting.waitLeisure();
   assertIndicatorVisibility(true, "Indicator should surface failure again after service state changes and fails again");
 
   setState({
@@ -249,7 +249,7 @@ export function* run() {
     serviceActiveState: null,
     timerUnitFileState: "enabled",
   });
-  yield Scripting.waitLeisure();
+  await Scripting.waitLeisure();
   assertIndicatorVisibility(false, "Indicator should be hidden when timer is enabled and service state is missing");
 
   setVisibilityMode(VISIBILITY_ALWAYS);
@@ -261,7 +261,7 @@ export function* run() {
     serviceActiveState: "inactive",
     timerUnitFileState: "enabled",
   });
-  yield Scripting.waitLeisure();
+  await Scripting.waitLeisure();
   assertIndicatorVisibility(true, "Always mode should still show idle when reboot-required visibility is disabled");
   assertPulsing(false, "Always mode idle should not pulse when reboot-required visibility is disabled");
   assertIconName("view-refresh-symbolic", "Always mode should fall back to the idle icon when reboot-required visibility is disabled");
@@ -274,7 +274,7 @@ export function* run() {
     serviceActiveState: "inactive",
     timerUnitFileState: "enabled",
   });
-  yield Scripting.waitLeisure();
+  await Scripting.waitLeisure();
   assertIndicatorVisibility(true, "Always mode should show reboot-required when that visibility is enabled");
   assertPulsing(false, "Reboot-required should not pulse in always mode");
   assertIconName("system-reboot-symbolic", "Always mode should use the reboot icon when restart is required");
@@ -285,7 +285,7 @@ export function* run() {
     serviceActiveState: "inactive",
     timerUnitFileState: "enabled",
   });
-  yield Scripting.waitLeisure();
+  await Scripting.waitLeisure();
   assertIndicatorVisibility(true, "Indicator should stay visible in always mode when service is inactive");
   assertPulsing(false, "Indicator should not pulse in always-mode idle state");
   assertIconName("view-refresh-symbolic", "Indicator should use the neutral idle icon in always mode");
@@ -296,7 +296,7 @@ export function* run() {
     serviceActiveState: "inactive",
     timerUnitFileState: "disabled",
   });
-  yield Scripting.waitLeisure();
+  await Scripting.waitLeisure();
   assertIndicatorVisibility(true, "Indicator should stay visible in always mode when automatic updates are disabled");
   assertPulsing(false, "Indicator should not pulse when automatic updates are disabled");
 
@@ -306,7 +306,7 @@ export function* run() {
     serviceActiveState: "active",
     timerUnitFileState: "enabled",
   });
-  yield Scripting.waitLeisure();
+  await Scripting.waitLeisure();
   assertIndicatorVisibility(true, "Indicator should remain visible while updating in always mode");
   assertPulsing(true, "Indicator should pulse while updating in always mode");
 
@@ -316,7 +316,7 @@ export function* run() {
     serviceActiveState: "activating",
     timerUnitFileState: "enabled",
   });
-  yield Scripting.waitLeisure();
+  await Scripting.waitLeisure();
   assertIndicatorVisibility(true, "Indicator should remain visible while activating in always mode");
   assertPulsing(true, "Indicator should pulse while activating in always mode");
 
@@ -328,13 +328,13 @@ export function* run() {
     serviceExecMainStatus: 3,
     timerUnitFileState: "enabled",
   });
-  yield Scripting.waitLeisure();
+  await Scripting.waitLeisure();
   assertIndicatorVisibility(true, "Indicator should show failed state in always mode");
   assertPulsing(false, "Indicator should not pulse when failed in always mode");
   assertIconName("dialog-warning-symbolic", "Indicator should use the warning icon in always mode");
 
   indicator._dismissItem.activate(0);
-  yield Scripting.waitLeisure();
+  await Scripting.waitLeisure();
   assertIndicatorVisibility(true, "Dismiss in always mode should keep the indicator visible");
   assertPulsing(false, "Dismiss in always mode should return to non-pulsing idle state");
   assertIconName("view-refresh-symbolic", "Dismiss in always mode should clear the warning icon back to idle");
@@ -345,7 +345,7 @@ export function* run() {
     serviceActiveState: null,
     timerUnitFileState: null,
   });
-  yield Scripting.waitLeisure();
+  await Scripting.waitLeisure();
   assertIndicatorVisibility(true, "Indicator should stay visible in always mode when service state is missing");
   assertPulsing(false, "Indicator should stay idle in always mode when service state is missing");
   assertIconName("dialog-question-symbolic", "Missing service state should use an unknown icon in always mode");
@@ -382,9 +382,9 @@ export function* run() {
   assert(messages().filter(n => n.title === "Restart required").length === 1, "No duplicate notification on backend switch");
   settings.set_boolean("notify-events", false);
 
-  yield Scripting.sleep(50);
+  await Scripting.sleep(50);
   disableExtension();
-  yield Scripting.waitLeisure();
+  await Scripting.waitLeisure();
 
   const removedIndicator = currentIndicator();
   assert(!removedIndicator, "Indicator should be removed from status area after disable");
@@ -392,15 +392,16 @@ export function* run() {
   assert(indicator._iconAnimation === null, "Indicator animation should be cleaned up after disable");
 
   enableExtension();
-  yield Scripting.waitLeisure();
+  await Scripting.waitLeisure();
   const reenabledIndicator = requireValue(currentIndicator(), "Indicator should be registered after re-enable");
   assert(reenabledIndicator !== indicator, "Re-enable should create a fresh indicator instance");
 
   disableExtension();
-  yield Scripting.waitLeisure();
+  await Scripting.waitLeisure();
   assert(!currentIndicator(), "Indicator should be removed after the second disable");
   assert(reenabledIndicator._destroyed, "Re-enabled indicator should be destroyed on disable");
   assert(reenabledIndicator._iconAnimation === null, "Re-enabled indicator animation should be cleaned up on disable");
+  markSmokeCompleted();
 }
 
 export function finish() {
