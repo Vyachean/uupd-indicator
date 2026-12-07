@@ -68,59 +68,77 @@ function checkTeardown(extension: TestExtension, provider: TestProvider, indicat
   "Extension disable should release its owned provider, coordinator, indicator, and settings");
 }
 
-async function collectRetiredObjects(retiredReferences: WeakRef<TestIndicator | TestProvider>[]) {
-  // GJS's System.gc() is exposed by its built-in `system` module. The bounded
-  // wait allows cancelled D-Bus proxy callbacks and Shell idle work to settle.
-  for (let attempt = 0; attempt < 20; attempt++) {
+interface RetiredObjects {
+  iteration: number;
+  indicator: WeakRef<TestIndicator>;
+  provider: WeakRef<TestProvider>;
+}
+
+function retainedObjects(retired: RetiredObjects[]): string[] {
+  const retained: string[] = [];
+  for (const entry of retired) {
+    if (entry.indicator.deref() !== undefined)
+      retained.push(`indicator #${entry.iteration}`);
+    if (entry.provider.deref() !== undefined)
+      retained.push(`provider #${entry.iteration}`);
+  }
+  return retained;
+}
+
+async function collectRetiredObjects(retired: RetiredObjects[]) {
+  // WeakRef.deref() keeps its target alive until the end of the current job.
+  // Yield before every forced GC so the preceding deref cannot pin the target.
+  // Native animation and D-Bus cancellation also need time to finish.
+  for (let attempt = 0; attempt < 50; attempt++) {
+    await Scripting.sleep(100);
     System.gc();
     await Scripting.sleep(100);
-    if (retiredReferences.every(reference => reference.deref() === undefined))
+    if (retainedObjects(retired).length === 0)
       return;
   }
-  const retainedCount = retiredReferences.filter(reference => reference.deref() !== undefined).length;
-  throw new Error(`${retainedCount} retired indicator/provider objects remained reachable after forced GC`);
+  throw new Error(`Retired objects remained reachable after forced GC: ${retainedObjects(retired).join(", ")}`);
+}
+
+// Complete teardown in a separate async frame. Only weak references escape it.
+async function retireIteration(iteration: number): Promise<RetiredObjects> {
+  const extension = requireValue(currentExtension(), "Extension should exist");
+  assert(currentIndicator(), `Extension should start enabled at iteration ${iteration}`);
+  const { provider, indicator } = prepareActivePulse(extension);
+  await settleShell();
+  assert(indicator.visible, "Active update should display the indicator before teardown");
+  assert(indicator._iconAnimation, "Active update should hold a pulse source before teardown");
+
+  indicator.menu.open();
+  await settleShell();
+  assert(indicator.menu.isOpen, "Indicator menu should open while enabled");
+  indicator.menu.close();
+  await settleShell();
+  assert(!indicator.menu.isOpen, "Indicator menu should close cleanly");
+
+  if (iteration === 1 || iteration === ITERATIONS)
+    await openAndClosePrefs();
+
+  const retired = { iteration, indicator: new WeakRef(indicator), provider: new WeakRef(provider) };
+  disableExtension();
+  await waitForIndicatorPresence(false);
+  checkTeardown(extension, provider, indicator);
+  return retired;
 }
 
 export async function run() {
   smokeCheckpoint("Started lifecycle-smoke.ts");
   await waitForIndicatorPresence(true);
-  const retiredReferences: WeakRef<TestIndicator | TestProvider>[] = [];
+  const retired: RetiredObjects[] = [];
 
   for (let iteration = 1; iteration <= ITERATIONS; iteration++) {
     smokeCheckpoint(`Lifecycle iteration ${iteration}/${ITERATIONS}`);
-    let extension: TestExtension | null = requireValue(currentExtension(), "Extension should exist");
-    assert(currentIndicator(), `Extension should start enabled at iteration ${iteration}`);
-    let { provider, indicator }: { provider: TestProvider | null; indicator: TestIndicator | null } = prepareActivePulse(extension);
-    await settleShell();
-    assert(indicator.visible, "Active update should display the indicator before teardown");
-    assert(indicator._iconAnimation, "Active update should hold a pulse source before teardown");
-
-    indicator.menu.open();
-    await settleShell();
-    assert(indicator.menu.isOpen, "Indicator menu should open while enabled");
-    indicator.menu.close();
-    await settleShell();
-    assert(!indicator.menu.isOpen, "Indicator menu should close cleanly");
-
-    if (iteration === 1 || iteration === ITERATIONS)
-      await openAndClosePrefs();
-
-    const retiredIndicator = new WeakRef(indicator);
-    const retiredProvider = new WeakRef(provider);
-    disableExtension();
-    await waitForIndicatorPresence(false);
-    checkTeardown(extension, provider, indicator);
-    retiredReferences.push(retiredIndicator, retiredProvider);
-
-    // Do not keep destroyed actors/providers alive through this async function frame.
-    extension = null;
-    provider = null;
-    indicator = null;
+    retired.push(await retireIteration(iteration));
     if (iteration < ITERATIONS) {
       enableExtension();
       await waitForIndicatorPresence(true);
     }
-    await collectRetiredObjects(retiredReferences);
+    smokeCheckpoint(`Checking retired objects after lifecycle iteration ${iteration}`);
+    await collectRetiredObjects(retired);
     console.info(`Lifecycle iteration ${iteration}/${ITERATIONS}: destroyed references collected`);
   }
   markSmokeCompleted();
