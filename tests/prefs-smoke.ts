@@ -1,5 +1,5 @@
 import { assert, requireValue } from "./assert.js";
-import { smokeCheckpoint, waitForIndicatorPresence, markSmokeCompleted, UUID, currentIndicator } from "./shell-test-boundary.js";
+import { activateMenuAction, smokeCheckpoint, waitForIndicatorPresence, markSmokeCompleted, UUID, currentIndicator } from "./shell-test-boundary.js";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as Scripting from "resource:///org/gnome/shell/ui/scripting.js";
 
@@ -21,7 +21,7 @@ export async function run() {
 
   const indicator = requireValue(currentIndicator(), "Preferences action is available");
   smokeCheckpoint("Opening preferences");
-  indicator._preferencesItem.activate(global.get_current_time());
+  activateMenuAction(indicator._preferencesItem);
 
   let preferencesWindow = null;
   for (let attempt = 0; attempt < 50; attempt++) {

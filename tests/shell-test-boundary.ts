@@ -1,3 +1,4 @@
+import Clutter from "gi://Clutter";
 import Gio from "gi://Gio";
 import GLib from "gi://GLib";
 import St from "gi://St";
@@ -10,7 +11,7 @@ export const UUID = "uupd-indicator@vyachean.github.io";
 
 type Store = Pick<IndicatorStateStore, "setSystemdState" | "updateDeploymentStatus">;
 type Coordinator = { destroy(): void };
-type Action = { visible: boolean; activate(time: number): void };
+type Action = { visible: boolean; activate(event: Clutter.Event | null): void };
 type Row = { item: { visible: boolean }; label: { text: string }; value: { text: string } };
 type Rows = Record<string, Row | undefined>;
 export interface TestIndicator {
@@ -175,4 +176,9 @@ export async function waitForIndicatorPresence(present: boolean): Promise<void> 
     await Scripting.sleep(100);
   }
   throw new Error(present ? "Indicator did not appear" : "Indicator did not disappear");
+}
+
+/** Programmatic activation has no input event; both actions ignore the event. */
+export function activateMenuAction(item: Action): void {
+  item.activate(Clutter.get_current_event());
 }

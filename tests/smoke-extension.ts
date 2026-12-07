@@ -1,5 +1,5 @@
 import { assert, requireValue } from "./assert.js";
-import { settleShell, smokeCheckpoint, waitForIndicatorPresence, markSmokeCompleted, UUID, currentIndicator, currentExtension, enableExtension, disableExtension, getRow } from "./shell-test-boundary.js";
+import { activateMenuAction, settleShell, smokeCheckpoint, waitForIndicatorPresence, markSmokeCompleted, UUID, currentIndicator, currentExtension, enableExtension, disableExtension, getRow } from "./shell-test-boundary.js";
 import type { DeploymentUpdate, SystemdState, VisibilityMode } from "../src/lib/state.js";
 import Gio from "gi://Gio";
 import St from "gi://St";
@@ -221,7 +221,7 @@ export async function run() {
   assertIconName("dialog-warning-symbolic", "Indicator should use the warning icon when service is failed");
   assertPopupValueRow("state", "State", "Failed", "Failed popup should keep the diagnostic service state row");
 
-  indicator._dismissItem.activate(0);
+  activateMenuAction(indicator._dismissItem);
   await settleShell();
   assertIndicatorVisibility(false, "Indicator should hide failed state after dismiss for the current session");
 
@@ -335,7 +335,7 @@ export async function run() {
   assertPulsing(false, "Indicator should not pulse when failed in always mode");
   assertIconName("dialog-warning-symbolic", "Indicator should use the warning icon in always mode");
 
-  indicator._dismissItem.activate(0);
+  activateMenuAction(indicator._dismissItem);
   await settleShell();
   assertIndicatorVisibility(true, "Dismiss in always mode should keep the indicator visible");
   assertPulsing(false, "Dismiss in always mode should return to non-pulsing idle state");
