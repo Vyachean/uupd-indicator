@@ -1,5 +1,12 @@
 # Changelog
 
+## v6 — Test release
+
+- Fix retention of disabled indicators by disconnecting the GNOME 51 panel menu signal tracking and stopping icon transitions during teardown.
+- Migrate the build driver and all twelve GJS test sources to strict TypeScript; reject tracked handwritten JavaScript in CI.
+- Run GNOME 51 smoke scenarios as async functions, require explicit assertion completion, bound execution time, and verify menu actions and collection of retired objects through five enable/disable cycles.
+- All three container smoke scenarios now execute their assertions. Real Bluefin host acceptance remains separate.
+
 ## v5 — Test release
 
 - Preserve the previous rollback copy during same-version repair, including recovery after an interrupted repair.
