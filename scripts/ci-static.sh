@@ -27,7 +27,7 @@ echo "==> Compile TypeScript tests and link staged extension"
 npm run build:tests
 
 echo "==> Run GJS unit tests against staged extension"
-for test in test-artifacts/tests/settings.js tests/deployment-status.js test-artifacts/tests/coordinator.js test-artifacts/tests/state.js test-artifacts/tests/formatting.js test-artifacts/tests/notifications.js test-artifacts/tests/release-check.js; do
+for test in test-artifacts/tests/settings.js test-artifacts/tests/deployment-status.js test-artifacts/tests/coordinator.js test-artifacts/tests/state.js test-artifacts/tests/formatting.js test-artifacts/tests/notifications.js test-artifacts/tests/release-check.js; do
   [ -f "$test" ] || { echo "ERROR: required test is missing: $test" >&2; exit 1; }
   GSETTINGS_BACKEND=memory gjs -m "$test"
 done

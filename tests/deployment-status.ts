@@ -1,3 +1,5 @@
+import Gio from "gi://Gio";
+import { assert, requireValue } from "./assert.js";
 import GLib from "gi://GLib";
 
 import {
@@ -7,12 +9,8 @@ import {
   rpmOstreeDetails,
   parseRpmOstreeJson,
   runCommandOutput,
-} from "../dist/uupd-indicator@vyachean.github.io/lib/deploymentStatusProvider.js";
+} from "../src/lib/deploymentStatusProvider.js";
 
-function assert(condition, message) {
-  if (!condition)
-    throw new Error(message);
-}
 
 // --- parseBootcJson ---
 
@@ -147,42 +145,6 @@ assert(
   "rpm-ostree: null deployments means unknown"
 );
 
-class FakeCancellable {
-  constructor() {
-    this._cancelled = false;
-    this._listeners = new Map();
-    this._nextId = 1;
-  }
-
-  cancel() {
-    if (this._cancelled)
-      return;
-
-    this._cancelled = true;
-
-    for (const callback of this._listeners.values())
-      callback();
-  }
-
-  connect(callback) {
-    const id = this._nextId++;
-    this._listeners.set(id, callback);
-
-    if (this._cancelled)
-      callback();
-
-    return id;
-  }
-
-  disconnect(id) {
-    this._listeners.delete(id);
-  }
-
-  is_cancelled() {
-    return this._cancelled;
-  }
-}
-
 // --- checkDeploymentStatus: priority, unavailable capabilities, backoff and cancellation ---
 {
   const result = await checkDeploymentStatus(null, {
@@ -192,7 +154,7 @@ class FakeCancellable {
   assert(result.status === "unknown" && result.source === null, "No usable provider must stay unknown");
 }
 {
-  const calls = [];
+  const calls: string[] = [];
   const result = await checkDeploymentStatus(null, {
     findProgramInPath: () => "/usr/bin/bootc",
     async runCommandOutputFn() {
@@ -208,7 +170,7 @@ class FakeCancellable {
   assert(result.status === "clean" && result.source === "rpm-ostree", "Booted default plus rollback must be clean");
 }
 {
-  const calls = [];
+  const calls: string[] = [];
   const result = await checkDeploymentStatus(null, {
     findProgramInPath: () => "/usr/bin/bootc",
     async readRpmOstreeDeploymentsFn() {
@@ -246,8 +208,8 @@ class FakeCancellable {
 {
   let count = 0;
   let time = 100;
-  const parent = new FakeCancellable();
-  const options = {
+  const parent = new Gio.Cancellable();
+  const options: NonNullable<Parameters<typeof checkDeploymentStatus>[1]> = {
     bootcRetryState: { requiresRoot: false, retryAt: 0 },
     monotonicNow: () => time,
     findProgramInPath: () => "/usr/bin/bootc",
@@ -270,55 +232,55 @@ class FakeCancellable {
   assert(count === 2, "Only one retry after cooldown");
 }
 {
-  const cancellable = new FakeCancellable();
-  let resolveDbus;
+  const cancellable = new Gio.Cancellable();
+  const dbus: { resolve?: (value: unknown) => void } = {};
   let bootcStarted = false;
   const runPromise = checkDeploymentStatus(cancellable, {
     findProgramInPath: () => "/usr/bin/bootc",
-    readRpmOstreeDeploymentsFn: () => new Promise(resolve => { resolveDbus = resolve; }),
+    readRpmOstreeDeploymentsFn: () => new Promise(resolve => { dbus.resolve = resolve; }),
     async runCommandOutputFn() { bootcStarted = true; return ""; },
   });
   cancellable.cancel();
-  resolveDbus(null);
+  requireValue(dbus.resolve, "Expected pending D-Bus resolver")(null);
   let rejected = false;
-  try { await runPromise; } catch (error) { rejected = error.message === "cancelled"; }
+  try { await runPromise; } catch (error) { rejected = error instanceof Error && error.message === "cancelled"; }
   assert(rejected && !bootcStarted, "Cancelled D-Bus probe must not start fallback");
 }
 {
-  const parent = new FakeCancellable();
-  let started;
-  const ready = new Promise(resolve => { started = resolve; });
+  const parent = new Gio.Cancellable();
+  const start: { resolve?: () => void } = {};
+  const ready = new Promise<void>(resolve => { start.resolve = resolve; });
   const runPromise = checkDeploymentStatus(parent, {
     findProgramInPath: () => "/usr/bin/bootc",
     readRpmOstreeDeploymentsFn: async () => null,
     runCommandOutputFn: (_argv, child) => new Promise((_resolve, reject) => {
       child.connect(() => reject(new Error("cancelled")));
-      started();
+      requireValue(start.resolve, "Expected start callback")();
     }),
   });
   await ready;
   parent.cancel();
   let rejected = false;
-  try { await runPromise; } catch (error) { rejected = error.message === "cancelled"; }
+  try { await runPromise; } catch (error) { rejected = error instanceof Error && error.message === "cancelled"; }
   assert(rejected, "Cancelling parent must cancel running bootc fallback");
 }
 
 // --- runCommandOutput: timeout/cancellation cleanup ---
 {
-  const activeSourceIds = new Set();
+  const activeSourceIds = new Set<number>();
   let nextSourceId = 1;
-  let timeoutCallback = null;
+  const timeout: { callback?: () => boolean } = {};
   let sourceRemoveCalls = 0;
   let forceExitCalls = 0;
   let disconnectCalls = 0;
 
-  const fakeGLib = {
+  const fakeGLib: NonNullable<NonNullable<Parameters<typeof runCommandOutput>[2]>["glib"]> = {
     PRIORITY_DEFAULT: 0,
     SOURCE_REMOVE: false,
     timeout_add(_priority, _timeoutMs, callback) {
       const id = nextSourceId++;
       activeSourceIds.add(id);
-      timeoutCallback = () => {
+      timeout.callback = () => {
         activeSourceIds.delete(id);
         return callback();
       };
@@ -334,31 +296,28 @@ class FakeCancellable {
     },
   };
 
-  const fakeGio = {
-    Cancellable: class extends FakeCancellable {
-      disconnect(id) {
-        disconnectCalls++;
-        super.disconnect(id);
-      }
-    },
-    SubprocessFlags: {
-      STDOUT_PIPE: 1,
-      STDERR_PIPE: 2,
-    },
+  const commandCancellable = new Gio.Cancellable();
+  const originalDisconnect = commandCancellable.disconnect.bind(commandCancellable);
+  commandCancellable.disconnect = id => {
+    disconnectCalls++;
+    originalDisconnect(id);
   };
 
-  const runPromise = runCommandOutput(["fake-command"], null, {
+  const runPromise = runCommandOutput(["fake-command"], commandCancellable, {
     glib: fakeGLib,
-    gio: fakeGio,
     commandTimeoutMs: 1,
     subprocessFactory() {
       return {
         communicate_utf8_async(_stdin, cancellable, callback) {
-          cancellable.connect(() => Promise.resolve().then(() => callback(null, null)));
+          requireValue(cancellable, "Expected command cancellable").connect(() => {
+            const completion = requireValue(callback, "Expected subprocess callback");
+            void Promise.resolve().then(() => completion(null, Gio.Task.new(null, null, null)));
+          });
         },
         communicate_utf8_finish() {
           throw new Error("cancelled");
         },
+        get_successful() { return false; },
         force_exit() {
           forceExitCalls++;
         },
@@ -366,8 +325,7 @@ class FakeCancellable {
     },
   });
 
-  assert(timeoutCallback !== null, "runCommandOutput should register a timeout source");
-  timeoutCallback();
+  requireValue(timeout.callback, "runCommandOutput should register a timeout source")();
 
   let rejected = false;
 
@@ -375,7 +333,7 @@ class FakeCancellable {
     await runPromise;
   } catch (error) {
     rejected = true;
-    assert(error.message === "cancelled", "Timed out command should reject with cancellation");
+    assert(error instanceof Error && error.message === "cancelled", "Timed out command should reject with cancellation");
   }
 
   assert(rejected, "Timed out command should reject");
@@ -386,33 +344,30 @@ class FakeCancellable {
 
   
 // A real GIO subprocess exercises the unmodified callback/finish API.
-const echo = GLib.find_program_in_path("echo");
-assert(echo !== null, "echo is required by this test");
+const echo = requireValue(GLib.find_program_in_path("echo"), "echo is required by this test");
 assert((await runCommandOutput([echo, "probe"])).trim() === "probe",
   "native communicate_utf8 callback should return stdout");
 
 // Exercise the real stderr path used for the confirmed bootc privilege error.
 {
-  const shell = GLib.find_program_in_path("sh");
-  assert(shell !== null, "sh is required for the privilege-error fixture");
+  const shell = requireValue(GLib.find_program_in_path("sh"), "sh is required for the privilege-error fixture");
   let message = "";
   try {
     await runCommandOutput([shell, "-c", "printf '%s\\n' 'This command must be executed as the root user' >&2; exit 1"]);
   } catch (error) {
-    message = error.message;
+    message = error instanceof Error ? error.message : String(error);
   }
   assert(message === "bootc requires root privileges", "Root-only status must be recognized from actual subprocess stderr");
 }
 
 // A failed command without stderr remains a generic failure, not a privilege error.
 {
-  const shell = GLib.find_program_in_path("sh");
-  assert(shell !== null, "sh is required for the empty stderr fixture");
+  const shell = requireValue(GLib.find_program_in_path("sh"), "sh is required for the empty stderr fixture");
   let message = "";
   try {
     await runCommandOutput([shell, "-c", "exit 1"]);
   } catch (error) {
-    message = error.message;
+    message = error instanceof Error ? error.message : String(error);
   }
   assert(message === `${shell} failed`, "Empty stderr must preserve the generic failure");
 }
@@ -420,10 +375,10 @@ assert((await runCommandOutput([echo, "probe"])).trim() === "probe",
 // Cancelling a running probe removes the timeout immediately, not after
 // its asynchronous completion. This is required when the extension is disabled.
 {
-  const cancellable = new FakeCancellable();
+  const cancellable = new Gio.Cancellable();
   let active = false;
   let exited = false;
-  let finish;
+  const pendingCompletion: { finish?: () => void } = {};
   const pending = runCommandOutput(["fake-command"], cancellable, {
     glib: {
       PRIORITY_DEFAULT: 0,
@@ -438,15 +393,15 @@ assert((await runCommandOutput([echo, "probe"])).trim() === "probe",
         return true;
       },
     },
-    gio: { SubprocessFlags: { STDOUT_PIPE: 1, STDERR_PIPE: 2 } },
     subprocessFactory() {
       return {
         communicate_utf8_async(_stdin, _cancellable, callback) {
-          finish = () => callback(null, null);
+          pendingCompletion.finish = () => requireValue(callback, "Expected subprocess callback")(null, Gio.Task.new(null, null, null));
         },
         communicate_utf8_finish() {
           throw new Error("cancelled");
         },
+        get_successful() { return false; },
         force_exit() {
           exited = true;
         },
@@ -456,7 +411,7 @@ assert((await runCommandOutput([echo, "probe"])).trim() === "probe",
   cancellable.cancel();
   assert(!active, "cancellation must immediately remove the timeout");
   assert(exited, "cancellation must terminate the subprocess");
-  finish();
+  requireValue(pendingCompletion.finish, "Expected subprocess completion")();
   let rejected = false;
   try {
     await pending;

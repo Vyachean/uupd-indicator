@@ -12,10 +12,10 @@ export interface DeploymentCheckResult {
 }
 
 export type Cancellable = Gio.Cancellable;
-type SubprocessLike = InstanceType<typeof Gio.Subprocess>;
+type SubprocessLike = Pick<Gio.Subprocess, "communicate_utf8_async" | "communicate_utf8_finish" | "force_exit" | "get_successful">;
 
 type GLibRuntime = Pick<typeof GLib,
-  "PRIORITY_DEFAULT" | "SOURCE_REMOVE" | "timeout_add" | "source_remove" | "find_program_in_path">;
+  "PRIORITY_DEFAULT" | "SOURCE_REMOVE" | "timeout_add" | "source_remove">;
 type GioRuntime = Pick<typeof Gio, "SubprocessFlags" | "Cancellable" | "Subprocess">;
 
 const COMMAND_TIMEOUT_MS = 10_000;

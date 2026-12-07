@@ -177,7 +177,7 @@ registrationIds.push(connection.register_object(managerPath,
       } else if (unit === "uupd.service" && missingService)
         invocation.return_dbus_error("org.freedesktop.DBus.Error.FileNotFound", "missing unit");
       else
-        invocation.return_value(new GLib.Variant("(s)", [unit === "uupd.timer" ? timerUnitProperties.get("UnitFileState") : "static"]));
+        invocation.return_value(new GLib.Variant("(s)", [unit === "uupd.timer" ? String(requireValue(timerUnitProperties.get("UnitFileState"), "Mock timer file state must exist")) : "static"]));
     } else {
       invocation.return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", method);
     }
