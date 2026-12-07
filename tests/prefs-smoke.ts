@@ -1,5 +1,5 @@
 import { assert, requireValue } from "./assert.js";
-import { markSmokeCompleted, UUID, currentIndicator } from "./shell-test-boundary.js";
+import { smokeCheckpoint, waitForIndicatorPresence, markSmokeCompleted, UUID, currentIndicator } from "./shell-test-boundary.js";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as Scripting from "resource:///org/gnome/shell/ui/scripting.js";
 
@@ -13,12 +13,14 @@ function findPreferencesWindow() {
 }
 
 export async function run() {
-  await Scripting.waitLeisure();
+  smokeCheckpoint("Started prefs-smoke.ts");
+  await waitForIndicatorPresence(true);
 
   const extension = Main.extensionManager.lookup(UUID);
   assert(extension, `Extension ${UUID} should be enabled before opening preferences`);
 
   const indicator = requireValue(currentIndicator(), "Preferences action is available");
+  smokeCheckpoint("Opening preferences");
   indicator._preferencesItem.activate(global.get_current_time());
 
   let preferencesWindow = null;
@@ -35,6 +37,7 @@ export async function run() {
     `Expected preferences window title '${EXPECTED_TITLE}', got '${window.get_title()}'`
   );
 
+  smokeCheckpoint("Closing preferences");
   window.delete(global.get_current_time());
   for (let attempt = 0; attempt < 50; attempt++) {
     await Scripting.sleep(100);

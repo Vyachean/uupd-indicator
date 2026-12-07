@@ -2,6 +2,7 @@ import Gio from "gi://Gio";
 import GLib from "gi://GLib";
 import St from "gi://St";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
+import * as Scripting from "resource:///org/gnome/shell/ui/scripting.js";
 import type { IndicatorStateStore } from "../src/lib/state.js";
 import { requireValue } from "./assert.js";
 
@@ -132,11 +133,17 @@ function thenable(value: unknown): boolean {
   return record(value) && typeof value.then === "function";
 }
 export function enableExtension(): void {
-  if (thenable(Main.extensionManager.enableExtension(UUID)))
+  const result: unknown = Main.extensionManager.enableExtension(UUID);
+  if (result === false)
+    throw new Error("GNOME refused to enable extension");
+  if (thenable(result))
     throw new Error("Expected synchronous GNOME Shell enableExtension()");
 }
 export function disableExtension(): void {
-  if (thenable(Main.extensionManager.disableExtension(UUID)))
+  const result: unknown = Main.extensionManager.disableExtension(UUID);
+  if (result === false)
+    throw new Error("GNOME refused to disable extension");
+  if (thenable(result))
     throw new Error("Expected synchronous GNOME Shell disableExtension()");
 }
 
@@ -145,4 +152,27 @@ export function markSmokeCompleted(): void {
   const path = requireValue(GLib.getenv("UUPD_SMOKE_COMPLETION"), "Smoke completion path is missing");
   if (!GLib.file_set_contents(path, "completed\n"))
     throw new Error("Could not record smoke completion");
+}
+
+export function smokeCheckpoint(message: string): void {
+  const path = requireValue(GLib.getenv("UUPD_SMOKE_PROGRESS"), "Smoke progress path is missing");
+  if (!GLib.file_set_contents(path, message))
+    throw new Error("Could not record smoke progress");
+  console.info(message);
+}
+
+// A continuously animated Shell need not become idle. Let the event loop
+// dispatch state changes without requiring the compositor to reach leisure.
+export async function settleShell(): Promise<void> {
+  await Scripting.sleep(50);
+}
+
+export async function waitForIndicatorPresence(present: boolean): Promise<void> {
+  smokeCheckpoint(present ? "Waiting for enabled indicator" : "Waiting for removed indicator");
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (Boolean(Main.panel.statusArea[UUID]) === present)
+      return;
+    await Scripting.sleep(100);
+  }
+  throw new Error(present ? "Indicator did not appear" : "Indicator did not disappear");
 }

@@ -49,7 +49,7 @@
     // These tests intentionally serialize Shell state changes, polling and
     // enable/disable cycles; running the awaits concurrently invalidates them.
     {
-      "files": ["tests/smoke-extension.ts", "tests/prefs-smoke.ts", "tests/lifecycle-smoke.ts"],
+      "files": ["tests/smoke-extension.ts", "tests/prefs-smoke.ts", "tests/lifecycle-smoke.ts", "tests/shell-test-boundary.ts"],
       "rules": {
         "eslint/no-await-in-loop": "off"
       }

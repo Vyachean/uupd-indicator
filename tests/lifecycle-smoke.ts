@@ -1,5 +1,5 @@
 import { assert, requireValue } from "./assert.js";
-import { markSmokeCompleted, UUID, currentIndicator, currentExtension, enableExtension, disableExtension, type TestExtension, type TestProvider, type TestIndicator } from "./shell-test-boundary.js";
+import { settleShell, smokeCheckpoint, waitForIndicatorPresence, markSmokeCompleted, UUID, currentIndicator, currentExtension, enableExtension, disableExtension, type TestExtension, type TestProvider, type TestIndicator } from "./shell-test-boundary.js";
 import System from "system";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as Scripting from "resource:///org/gnome/shell/ui/scripting.js";
@@ -82,22 +82,24 @@ async function collectRetiredObjects(retiredReferences: WeakRef<TestIndicator | 
 }
 
 export async function run() {
-  await Scripting.waitLeisure();
+  smokeCheckpoint("Started lifecycle-smoke.ts");
+  await waitForIndicatorPresence(true);
   const retiredReferences: WeakRef<TestIndicator | TestProvider>[] = [];
 
   for (let iteration = 1; iteration <= ITERATIONS; iteration++) {
+    smokeCheckpoint(`Lifecycle iteration ${iteration}/${ITERATIONS}`);
     let extension: TestExtension | null = requireValue(currentExtension(), "Extension should exist");
     assert(currentIndicator(), `Extension should start enabled at iteration ${iteration}`);
     let { provider, indicator }: { provider: TestProvider | null; indicator: TestIndicator | null } = prepareActivePulse(extension);
-    await Scripting.waitLeisure();
+    await settleShell();
     assert(indicator.visible, "Active update should display the indicator before teardown");
     assert(indicator._iconAnimation, "Active update should hold a pulse source before teardown");
 
     indicator.menu.open();
-    await Scripting.waitLeisure();
+    await settleShell();
     assert(indicator.menu.isOpen, "Indicator menu should open while enabled");
     indicator.menu.close();
-    await Scripting.waitLeisure();
+    await settleShell();
     assert(!indicator.menu.isOpen, "Indicator menu should close cleanly");
 
     if (iteration === 1 || iteration === ITERATIONS)
@@ -106,17 +108,18 @@ export async function run() {
     const retiredIndicator = new WeakRef(indicator);
     const retiredProvider = new WeakRef(provider);
     disableExtension();
-    await Scripting.waitLeisure();
+    await waitForIndicatorPresence(false);
     checkTeardown(extension, provider, indicator);
     retiredReferences.push(retiredIndicator, retiredProvider);
 
-    // Do not keep destroyed actors/providers alive through this generator frame.
+    // Do not keep destroyed actors/providers alive through this async function frame.
     extension = null;
     provider = null;
     indicator = null;
-    if (iteration < ITERATIONS)
+    if (iteration < ITERATIONS) {
       enableExtension();
-    await Scripting.waitLeisure();
+      await waitForIndicatorPresence(true);
+    }
     await collectRetiredObjects(retiredReferences);
     console.info(`Lifecycle iteration ${iteration}/${ITERATIONS}: destroyed references collected`);
   }
