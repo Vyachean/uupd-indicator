@@ -10,6 +10,7 @@
 
 import type Gio from "gi://Gio";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
+import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 import { Extension } from "resource:///org/gnome/shell/extensions/extension.js";
 
 import { UupdIndicator } from "./lib/indicator.js";
@@ -63,7 +64,20 @@ export default class UupdIndicatorExtension extends Extension {
     this._disconnectNotifications = null;
     this._deploymentCoordinator?.destroy();
     this._deploymentCoordinator = null;
-    this._indicator?.destroy();
+    // GNOME 51 Panel._onMenuSet tracks its open-state callback against the
+    // long-lived panel. PopupMenu.destroy does not untrack that callback,
+    // which retains the menu and its source indicator in SignalManager.
+    const indicator = this._indicator;
+    if (indicator && Main.panel.statusArea[this.uuid] === indicator && indicator.menu instanceof PopupMenu.PopupMenu) {
+      // Close while the panel callback is still connected, so its banner
+      // blocking state and the menu manager are restored before disconnecting.
+      // PanelMenu.Button.vfunc_hide closes without animation in GNOME 51.
+      // Use the common typed close() signature for the fallback.
+      indicator.hide();
+      indicator.menu.close();
+      indicator.menu.disconnectObject(Main.panel);
+    }
+    indicator?.destroy();
     this._indicator = null;
     this._provider?.destroy();
     this._provider = null;

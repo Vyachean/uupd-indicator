@@ -1,0 +1,149 @@
+import { assert, requireValue } from "./assert.js";
+import { settleShell, smokeCheckpoint, waitForIndicatorPresence, markSmokeCompleted, UUID, currentIndicator, currentExtension, enableExtension, disableExtension, type TestExtension, type TestProvider, type TestIndicator } from "./shell-test-boundary.js";
+import System from "system";
+import * as Main from "resource:///org/gnome/shell/ui/main.js";
+import * as Scripting from "resource:///org/gnome/shell/ui/scripting.js";
+
+const EXPECTED_PREFS_TITLE = "Uupd Activity Indicator";
+const ITERATIONS = 5;
+
+
+function findPrefsWindow() {
+  return global.get_window_actors()
+    .map(actor => actor.meta_window)
+    .find(window => window?.get_title() === EXPECTED_PREFS_TITLE) ?? null;
+}
+
+async function openAndClosePrefs() {
+  assert(Main.extensionManager.openExtensionPrefs(UUID, "", {}), "GNOME should accept the preferences request");
+  let window = null;
+  for (let attempt = 0; attempt < 50; attempt++) {
+    await Scripting.sleep(100);
+    window = findPrefsWindow();
+    if (window)
+      break;
+  }
+  requireValue(window, "Preferences window should appear on every lifecycle iteration").delete(global.get_current_time());
+  for (let attempt = 0; attempt < 50; attempt++) {
+    await Scripting.sleep(100);
+    if (!findPrefsWindow())
+      return;
+  }
+  throw new Error("Preferences window should close after dismissal");
+}
+
+function prepareActivePulse(extension: TestExtension) {
+  const provider = requireValue(extension._provider, "Provider unavailable");
+  const store = requireValue(extension._state, "State store unavailable");
+  const coordinator = requireValue(extension._deploymentCoordinator, "Deployment coordinator unavailable");
+  const indicator = requireValue(extension._indicator, "Indicator unavailable");
+  assert(indicator === currentIndicator(), "Extension indicator should match panel status area");
+
+  // Prevent asynchronous status polling from replacing this deterministic active state.
+  coordinator.destroy();
+  extension._deploymentCoordinator = null;
+  provider.destroy();
+  store.setSystemdState({
+    serviceActiveState: "active",
+    timerUnitFileState: "enabled",
+  });
+  return { provider, indicator };
+}
+
+function checkTeardown(extension: TestExtension, provider: TestProvider, indicator: TestIndicator) {
+  assert(!currentIndicator(), "Disable should remove the indicator from the panel status area");
+  assert(indicator._destroyed, "Disabled indicator should be marked destroyed");
+  assert(indicator._iconAnimation === null, "Disabled indicator should remove its pulse timeout");
+  assert(indicator._elapsedTimer === 0 && indicator._menuSignalId === 0, "Menu elapsed timer and signal must be released");
+  assert(indicator._shellSettingsSignalIds.length === 0, "Disabled indicator should disconnect shell settings signals");
+  assert(indicator._preferencesSignalId === 0, "Preferences action must be disconnected");
+  assert(indicator._unsubscribeState === null, "Disabled indicator should disconnect provider signals");
+  assert(indicator._settingsChangedId === 0 && indicator._settingsShowRebootRequiredChangedId === 0,
+    "Disabled indicator should disconnect extension settings signals");
+  assert(provider._destroyed, "Disabled provider should be marked destroyed");
+  assert(provider._initCancellable === null, "Disabled provider should cancel and release pending proxy initialization");
+  assert(provider._signalIds.length === 0 && provider._watchId === 0 && provider._retryId === 0 && provider._bus === null, "Disabled provider should disconnect private bus, signals and retry");
+  assert(extension._disconnectHistory === null && extension._disconnectNotifications === null && extension._provider === null && extension._state === null && extension._indicator === null
+    && extension._deploymentCoordinator === null && extension._settings === null,
+  "Extension disable should release its owned provider, coordinator, indicator, and settings");
+}
+
+interface RetiredObjects {
+  iteration: number;
+  indicator: WeakRef<TestIndicator>;
+  provider: WeakRef<TestProvider>;
+}
+
+function retainedObjects(retired: RetiredObjects[]): string[] {
+  const retained: string[] = [];
+  for (const entry of retired) {
+    if (entry.indicator.deref() !== undefined)
+      retained.push(`indicator #${entry.iteration}`);
+    if (entry.provider.deref() !== undefined)
+      retained.push(`provider #${entry.iteration}`);
+  }
+  return retained;
+}
+
+async function collectRetiredObjects(retired: RetiredObjects[]) {
+  // WeakRef.deref() keeps its target alive until the end of the current job.
+  // Yield before every forced GC so the preceding deref cannot pin the target.
+  // Native animation and D-Bus cancellation also need time to finish.
+  for (let attempt = 0; attempt < 50; attempt++) {
+    await Scripting.sleep(100);
+    System.gc();
+    await Scripting.sleep(100);
+    if (retainedObjects(retired).length === 0)
+      return;
+  }
+  throw new Error(`Retired objects remained reachable after forced GC: ${retainedObjects(retired).join(", ")}`);
+}
+
+// Complete teardown in a separate async frame. Only weak references escape it.
+async function retireIteration(iteration: number): Promise<RetiredObjects> {
+  const extension = requireValue(currentExtension(), "Extension should exist");
+  assert(currentIndicator(), `Extension should start enabled at iteration ${iteration}`);
+  const { provider, indicator } = prepareActivePulse(extension);
+  await settleShell();
+  assert(indicator.visible, "Active update should display the indicator before teardown");
+  assert(indicator._iconAnimation, "Active update should hold a pulse source before teardown");
+
+  indicator.menu.open();
+  await settleShell();
+  assert(indicator.menu.isOpen, "Indicator menu should open while enabled");
+  indicator.menu.close();
+  await settleShell();
+  assert(!indicator.menu.isOpen, "Indicator menu should close cleanly");
+
+  if (iteration === 1 || iteration === ITERATIONS)
+    await openAndClosePrefs();
+
+  const retired = { iteration, indicator: new WeakRef(indicator), provider: new WeakRef(provider) };
+  disableExtension();
+  await waitForIndicatorPresence(false);
+  checkTeardown(extension, provider, indicator);
+  return retired;
+}
+
+export async function run() {
+  smokeCheckpoint("Started lifecycle-smoke.ts");
+  await waitForIndicatorPresence(true);
+  const retired: RetiredObjects[] = [];
+
+  for (let iteration = 1; iteration <= ITERATIONS; iteration++) {
+    smokeCheckpoint(`Lifecycle iteration ${iteration}/${ITERATIONS}`);
+    retired.push(await retireIteration(iteration));
+    if (iteration < ITERATIONS) {
+      enableExtension();
+      await waitForIndicatorPresence(true);
+    }
+    smokeCheckpoint(`Checking retired objects after lifecycle iteration ${iteration}`);
+    await collectRetiredObjects(retired);
+    console.info(`Lifecycle iteration ${iteration}/${ITERATIONS}: destroyed references collected`);
+  }
+  markSmokeCompleted();
+}
+
+export function finish() {
+  console.info(`${UUID} repeated lifecycle/resource-retention smoke test finished`);
+}

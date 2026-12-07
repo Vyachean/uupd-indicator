@@ -12,10 +12,21 @@ export interface DeploymentCheckResult {
 }
 
 export type Cancellable = Gio.Cancellable;
-type SubprocessLike = InstanceType<typeof Gio.Subprocess>;
+// Only the callback overload is used; do not require the promisified GI API in fixtures.
+interface SubprocessLike {
+  communicate_utf8_async(stdin: string | null, cancellable: Gio.Cancellable | null,
+    callback: (source: Gio.Subprocess | null, result: Gio.AsyncResult) => void): void;
+  communicate_utf8_finish(result: Gio.AsyncResult): [boolean, string, string];
+  force_exit(): void;
+  get_successful(): boolean;
+}
 
-type GLibRuntime = Pick<typeof GLib,
-  "PRIORITY_DEFAULT" | "SOURCE_REMOVE" | "timeout_add" | "source_remove" | "find_program_in_path">;
+interface GLibRuntime {
+  PRIORITY_DEFAULT: number;
+  SOURCE_REMOVE: boolean;
+  timeout_add(priority: number, interval: number, callback: () => boolean): number;
+  source_remove(id: number): boolean;
+}
 type GioRuntime = Pick<typeof Gio, "SubprocessFlags" | "Cancellable" | "Subprocess">;
 
 const COMMAND_TIMEOUT_MS = 10_000;

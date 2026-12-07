@@ -1,0 +1,12 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "..",
+    "outDir": "../test-artifacts"
+  },
+  "include": [
+    "./*.ts",
+    "../types/**/*.d.ts",
+    "./*.d.ts"
+  ]
+}

@@ -18,6 +18,7 @@ jobs:
   hosted-fedora-container-probe:
     name: diagnostic / Fedora 45 container smoke
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     container:
       image: registry.fedoraproject.org/fedora:45
     defaults:
@@ -64,13 +65,13 @@ jobs:
       - name: Run separate GTK and Adwaita preferences smoke test
         run: |
           SMOKE_ARCHIVE="$PWD/build-artifacts/uupd-indicator@vyachean.github.io.shell-extension.zip" \
-            SMOKE_TEST_SCRIPT=tests/prefs-smoke.js \
+            SMOKE_TEST_SCRIPT=test-artifacts/tests/prefs-smoke.js \
             ./scripts/run-smoke-test.sh
 
       - name: Run repeated lifecycle and resource retention smoke test
         run: |
           SMOKE_ARCHIVE="$PWD/build-artifacts/uupd-indicator@vyachean.github.io.shell-extension.zip" \
-            SMOKE_TEST_SCRIPT=tests/lifecycle-smoke.js \
+            SMOKE_TEST_SCRIPT=test-artifacts/tests/lifecycle-smoke.js \
             ./scripts/run-smoke-test.sh
 
       - name: Explain hosted container coverage

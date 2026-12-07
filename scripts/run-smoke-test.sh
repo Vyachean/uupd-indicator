@@ -4,7 +4,7 @@ set -euo pipefail
 UUID="uupd-indicator@vyachean.github.io"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
-TEST_SCRIPT="${SMOKE_TEST_SCRIPT:-$REPO_ROOT/tests/smoke-extension.js}"
+TEST_SCRIPT="${SMOKE_TEST_SCRIPT:-$REPO_ROOT/test-artifacts/tests/smoke-extension.js}"
 ZIP_PATH="${SMOKE_ARCHIVE:-$REPO_ROOT/build-artifacts/$UUID.shell-extension.zip}"
 runtime_dir=""
 system_bus_pid=""
@@ -61,16 +61,18 @@ command -v gnome-shell-test-tool >/dev/null 2>&1 || fail "gnome-shell-test-tool 
 command -v npm >/dev/null 2>&1 || fail "npm is required to build the staged extension"
 command -v dbus-run-session >/dev/null 2>&1 || fail "dbus-run-session is required"
 command -v dbus-daemon >/dev/null 2>&1 || fail "dbus-daemon is required"
+command -v timeout >/dev/null 2>&1 || fail "timeout is required"
 
 if ! gnome-shell-test-tool --help 2>&1 | grep -F -- "--extension" >/dev/null; then
   fail "gnome-shell-test-tool is installed, but this build does not support --extension. GNOME Shell 50 or newer tooling is required for the packaged-extension smoke test."
 fi
 
-[ -f "$TEST_SCRIPT" ] || fail "smoke test script not found: $TEST_SCRIPT"
-
 if [ -z "${SMOKE_ARCHIVE:-}" ]; then
   bash "$SCRIPT_DIR/package-extension.sh"
 fi
+
+npm run --prefix "$REPO_ROOT" build:tests
+[ -f "$TEST_SCRIPT" ] || fail "smoke test script not found: $TEST_SCRIPT"
 
 [ -f "$ZIP_PATH" ] || fail "expected extension zip was not created: $ZIP_PATH"
 python3 "$SCRIPT_DIR/verify-extension-archive.py" "$ZIP_PATH"
@@ -83,6 +85,9 @@ export XDG_RUNTIME_DIR="$runtime_dir"
 export XDG_DATA_HOME="$runtime_dir/data"
 export XDG_CONFIG_HOME="$runtime_dir/config"
 export XDG_CACHE_HOME="$runtime_dir/cache"
+export UUPD_SMOKE_COMPLETION="$runtime_dir/smoke-completed"
+export UUPD_SMOKE_PROGRESS="$runtime_dir/smoke-progress"
+export PYTHONUNBUFFERED=1
 trap cleanup EXIT
 
 system_bus_address_file="$runtime_dir/system-bus.address"
@@ -107,4 +112,14 @@ command=(
   "$TEST_SCRIPT"
 )
 
-dbus-run-session -- "${command[@]}"
+if timeout --kill-after=10s 120s dbus-run-session -- "${command[@]}"; then
+  :
+else
+  status=$?
+  if [ -f "$UUPD_SMOKE_PROGRESS" ]; then
+    printf 'Last smoke checkpoint: %s\n' "$(cat "$UUPD_SMOKE_PROGRESS")" >&2
+  fi
+  fail "smoke runner failed (exit $status): $TEST_SCRIPT"
+fi
+[ -f "$UUPD_SMOKE_COMPLETION" ] || fail "smoke script exited without completing its assertions: $TEST_SCRIPT"
+printf 'Completed all smoke assertions: %s\n' "$TEST_SCRIPT"

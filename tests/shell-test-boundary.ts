@@ -1,0 +1,184 @@
+import Clutter from "gi://Clutter";
+import Gio from "gi://Gio";
+import GLib from "gi://GLib";
+import St from "gi://St";
+import * as Main from "resource:///org/gnome/shell/ui/main.js";
+import * as Scripting from "resource:///org/gnome/shell/ui/scripting.js";
+import type { IndicatorStateStore } from "../src/lib/state.js";
+import { requireValue } from "./assert.js";
+
+export const UUID = "uupd-indicator@vyachean.github.io";
+
+type Store = Pick<IndicatorStateStore, "setSystemdState" | "updateDeploymentStatus">;
+type Coordinator = { destroy(): void };
+type Action = { visible: boolean; activate(event: Clutter.Event | null): void };
+type Row = { item: { visible: boolean }; label: { text: string }; value: { text: string } };
+type Rows = Record<string, Row | undefined>;
+export interface TestIndicator {
+  visible: boolean;
+  menu: { open(): void; close(): void; isOpen: boolean };
+  _icon: St.Icon;
+  _rows: Rows;
+  _preferencesItem: Action;
+  _dismissItem: Action;
+  _destroyed: boolean;
+  _iconAnimation: number | null;
+  _elapsedTimer: number;
+  _menuSignalId: number;
+  _shellSettingsSignalIds: number[];
+  _preferencesSignalId: number;
+  _unsubscribeState: (() => void) | null;
+  _settingsChangedId: number;
+  _settingsShowRebootRequiredChangedId: number;
+}
+export interface TestProvider {
+  destroy(): void;
+  _destroyed: boolean;
+  _initCancellable: Gio.Cancellable | null;
+  _signalIds: number[];
+  _watchId: number;
+  _retryId: number;
+  _bus: Gio.DBusConnection | null;
+}
+export interface TestExtension {
+  disable(): void;
+  _provider: TestProvider | null;
+  _state: Store | null;
+  _settings: Gio.Settings | null;
+  _deploymentCoordinator: Coordinator | null;
+  _indicator: TestIndicator | null;
+  _disconnectHistory: (() => void) | null;
+  _disconnectNotifications: (() => void) | null;
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+function nullable<T>(value: unknown, check: (value: unknown) => value is T): value is T | null {
+  return value === null || check(value);
+}
+function number(value: unknown): value is number { return typeof value === "number"; }
+function callback(value: unknown): value is () => void { return typeof value === "function"; }
+function numberArray(value: unknown): value is number[] {
+  return Array.isArray(value) && value.every(number);
+}
+function action(value: unknown): value is Action {
+  return record(value) && typeof value.visible === "boolean" && typeof value.activate === "function";
+}
+function textLabel(value: unknown): value is { text: string } {
+  return record(value) && typeof value.text === "string";
+}
+function row(value: unknown): value is Row {
+  return record(value) && record(value.item) && typeof value.item.visible === "boolean"
+    && textLabel(value.label) && textLabel(value.value);
+}
+function rows(value: unknown): value is Rows {
+  return record(value) && Object.values(value).every(row);
+}
+function menu(value: unknown): value is TestIndicator["menu"] {
+  return record(value) && typeof value.open === "function" && typeof value.close === "function"
+    && typeof value.isOpen === "boolean";
+}
+function indicator(value: unknown): value is TestIndicator {
+  return record(value) && typeof value.visible === "boolean" && menu(value.menu)
+    && value._icon instanceof St.Icon && rows(value._rows) && action(value._preferencesItem)
+    && action(value._dismissItem) && typeof value._destroyed === "boolean"
+    && nullable(value._iconAnimation, number) && number(value._elapsedTimer)
+    && number(value._menuSignalId) && numberArray(value._shellSettingsSignalIds)
+    && number(value._preferencesSignalId) && nullable(value._unsubscribeState, callback)
+    && number(value._settingsChangedId) && number(value._settingsShowRebootRequiredChangedId);
+}
+function provider(value: unknown): value is TestProvider {
+  return record(value) && typeof value.destroy === "function" && typeof value._destroyed === "boolean"
+    && (value._initCancellable === null || value._initCancellable instanceof Gio.Cancellable)
+    && numberArray(value._signalIds) && number(value._watchId) && number(value._retryId)
+    && (value._bus === null || value._bus instanceof Gio.DBusConnection);
+}
+function store(value: unknown): value is Store {
+  return record(value) && typeof value.setSystemdState === "function"
+    && typeof value.updateDeploymentStatus === "function";
+}
+function coordinator(value: unknown): value is Coordinator {
+  return record(value) && typeof value.destroy === "function";
+}
+function extension(value: unknown): value is TestExtension {
+  return record(value) && typeof value.disable === "function" && nullable(value._provider, provider)
+    && nullable(value._state, store) && (value._settings === null || value._settings instanceof Gio.Settings)
+    && nullable(value._deploymentCoordinator, coordinator) && nullable(value._indicator, indicator)
+    && nullable(value._disconnectHistory, callback) && nullable(value._disconnectNotifications, callback);
+}
+
+// Validate the runtime shape without copying objects: lifecycle probes must
+// observe the actual extension instance and detect retention after disable.
+export function currentIndicator(): TestIndicator | null {
+  const candidate: unknown = Main.panel.statusArea[UUID];
+  if (candidate === null || candidate === undefined)
+    return null;
+  if (!indicator(candidate))
+    throw new Error("Unexpected indicator test interface");
+  return candidate;
+}
+export function currentExtension(): TestExtension | null {
+  const found: unknown = Main.extensionManager.lookup(UUID);
+  if (found === null || found === undefined)
+    return null;
+  const candidate = record(found) ? found.stateObj ?? found : found;
+  if (!extension(candidate))
+    throw new Error("Unexpected extension test interface");
+  return candidate;
+}
+export function getRow(indicatorValue: TestIndicator, name: string): Row {
+  return requireValue(indicatorValue._rows[name], "Expected popup row " + name);
+}
+function thenable(value: unknown): boolean {
+  return record(value) && typeof value.then === "function";
+}
+export function enableExtension(): void {
+  const result: unknown = Main.extensionManager.enableExtension(UUID);
+  if (result === false)
+    throw new Error("GNOME refused to enable extension");
+  if (thenable(result))
+    throw new Error("Expected synchronous GNOME Shell enableExtension()");
+}
+export function disableExtension(): void {
+  const result: unknown = Main.extensionManager.disableExtension(UUID);
+  if (result === false)
+    throw new Error("GNOME refused to disable extension");
+  if (thenable(result))
+    throw new Error("Expected synchronous GNOME Shell disableExtension()");
+}
+
+/** Mark success only after the async scenario has reached its last assertion. */
+export function markSmokeCompleted(): void {
+  const path = requireValue(GLib.getenv("UUPD_SMOKE_COMPLETION"), "Smoke completion path is missing");
+  if (!GLib.file_set_contents(path, "completed\n"))
+    throw new Error("Could not record smoke completion");
+}
+
+export function smokeCheckpoint(message: string): void {
+  const path = requireValue(GLib.getenv("UUPD_SMOKE_PROGRESS"), "Smoke progress path is missing");
+  if (!GLib.file_set_contents(path, message))
+    throw new Error("Could not record smoke progress");
+  console.info(message);
+}
+
+// A continuously animated Shell need not become idle. Let the event loop
+// dispatch state changes without requiring the compositor to reach leisure.
+export async function settleShell(): Promise<void> {
+  await Scripting.sleep(50);
+}
+
+export async function waitForIndicatorPresence(present: boolean): Promise<void> {
+  smokeCheckpoint(present ? "Waiting for enabled indicator" : "Waiting for removed indicator");
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (Boolean(Main.panel.statusArea[UUID]) === present)
+      return;
+    await Scripting.sleep(100);
+  }
+  throw new Error(present ? "Indicator did not appear" : "Indicator did not disappear");
+}
+
+/** Programmatic activation has no input event; both actions ignore the event. */
+export function activateMenuAction(item: Action): void {
+  item.activate(Clutter.get_current_event());
+}

@@ -120,7 +120,7 @@ jobs:
           if [ -d /run/systemd/seats ]; then rmdir /run/systemd/seats || true; fi
           for test in smoke-extension.js prefs-smoke.js lifecycle-smoke.js; do
             SMOKE_ARCHIVE="$PWD/build-artifacts/uupd-indicator@vyachean.github.io.shell-extension.zip" \
-              SMOKE_TEST_SCRIPT="tests/$test" ./scripts/run-smoke-test.sh
+              SMOKE_TEST_SCRIPT="test-artifacts/tests/$test" ./scripts/run-smoke-test.sh
           done
       - name: Assemble release assets
         env:
