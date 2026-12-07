@@ -1,8 +1,9 @@
+import { assert, requireValue } from "./assert.js";
 import Gio from "gi://Gio";
 import GLib from "gi://GLib";
 
-import { SystemdUupdStateProvider } from "../dist/uupd-indicator@vyachean.github.io/lib/systemdProvider.js";
-import { IndicatorStateStore, deriveIndicatorState, isTimerEnabled } from "../dist/uupd-indicator@vyachean.github.io/lib/state.js";
+import { SystemdUupdStateProvider } from "../src/lib/systemdProvider.js";
+import { IndicatorStateStore, deriveIndicatorState, isTimerEnabled } from "../src/lib/state.js";
 
 // All requests go to a private dbus-run-session bus owned by this test. The
 // initial properties mirror a read-only Bluefin host snapshot; no host systemd
@@ -44,7 +45,8 @@ const INTERFACE_XML = `
   </interface>
 </node>`;
 
-const PROPERTY_TYPES = {
+type PropertyValue = string | number | bigint;
+const PROPERTY_TYPES: Record<string, string> = {
   LoadState: "s",
   UnitFileState: "s",
   ActiveState: "s",
@@ -59,13 +61,9 @@ const PROPERTY_TYPES = {
   LastTriggerUSec: "t",
 };
 
-function assert(condition, message) {
-  if (!condition)
-    throw new Error(message);
-}
 
-function waitFor(predicate, description, timeoutMs = 5000) {
-  return new Promise((resolve, reject) => {
+function waitFor(predicate: () => boolean, description: string, timeoutMs = 5000) {
+  return new Promise<void>((resolve, reject) => {
     const startedAt = GLib.get_monotonic_time();
     const timeoutUs = timeoutMs * 1000;
     const sourceId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 10, () => {
@@ -87,22 +85,22 @@ function waitFor(predicate, description, timeoutMs = 5000) {
 }
 
 const reads = { timer: 0, service: 0 };
-function makePropertyGetter(properties) {
+function makePropertyGetter(properties: Map<string, PropertyValue>): NonNullable<Parameters<Gio.DBusConnection["register_object"]>[3]> {
   return (_connection, _sender, _path, _interfaceName, propertyName) => {
     if (_path === TIMER_PATH) reads.timer++;
     else if (_path === SERVICE_PATH) reads.service++;
     const value = properties.get(propertyName);
     if (value === undefined)
       throw new Error(`No mock systemd property named ${propertyName}`);
-    return new GLib.Variant(PROPERTY_TYPES[propertyName], value);
+    return new GLib.Variant(requireValue(PROPERTY_TYPES[propertyName], "Mock property type must exist"), value);
   };
 }
 
-function setProperties(connection, path, interfaceName, properties, nextValues) {
-  const changed = {};
+function setProperties(connection: Gio.DBusConnection, path: string, interfaceName: string, properties: Map<string, PropertyValue>, nextValues: Record<string, PropertyValue>) {
+  const changed: Record<string, GLib.Variant> = {};
   for (const [name, value] of Object.entries(nextValues)) {
     properties.set(name, value);
-    changed[name] = new GLib.Variant(PROPERTY_TYPES[name], value);
+    changed[name] = new GLib.Variant(requireValue(PROPERTY_TYPES[name], "Mock property type must exist"), value);
   }
 
   connection.emit_signal(
@@ -116,7 +114,7 @@ function setProperties(connection, path, interfaceName, properties, nextValues) 
 
 const connection = Gio.bus_get_sync(Gio.BusType.SESSION, null);
 const nodeInfo = Gio.DBusNodeInfo.new_for_xml(INTERFACE_XML);
-const timerUnitProperties = new Map([
+const timerUnitProperties = new Map<string, PropertyValue>([
   ["LoadState", "loaded"],
   ["UnitFileState", "enabled"],
   ["ActiveState", "active"],
@@ -125,11 +123,11 @@ const timerUnitProperties = new Map([
   ["InactiveEnterTimestamp", 0n],
   ["InactiveExitTimestampMonotonic", 0n],
 ]);
-const timerProperties = new Map([
+const timerProperties = new Map<string, PropertyValue>([
   ["NextElapseUSecRealtime", 2_000_000n],
   ["LastTriggerUSec", 1_000_000n],
 ]);
-const serviceUnitProperties = new Map([
+const serviceUnitProperties = new Map<string, PropertyValue>([
   ["LoadState", "loaded"],
   ["UnitFileState", "static"],
   ["ActiveState", "inactive"],
@@ -138,13 +136,13 @@ const serviceUnitProperties = new Map([
   ["InactiveEnterTimestamp", 500_000n],
   ["InactiveExitTimestampMonotonic", 0n],
 ]);
-const serviceProperties = new Map([
+const serviceProperties = new Map<string, PropertyValue>([
   ["Result", "success"],
   ["ExecMainStatus", 0],
   ["ExecMainExitTimestamp", 2_500_000n],
 ]);
 
-const registeredObjects = [
+const registeredObjects: [string, string, Map<string, PropertyValue>][] = [
   [TIMER_PATH, UNIT_INTERFACE, timerUnitProperties],
   [TIMER_PATH, TIMER_INTERFACE, timerProperties],
   [SERVICE_PATH, UNIT_INTERFACE, serviceUnitProperties],
@@ -153,20 +151,20 @@ const registeredObjects = [
 const registrationIds = registeredObjects.map(([path, interfaceName, properties]) =>
   connection.register_object(
     path,
-    nodeInfo.lookup_interface(interfaceName),
+    requireValue(nodeInfo.lookup_interface(interfaceName), "Mock interface must exist"),
     null,
     makePropertyGetter(properties),
     null,
   ),
 );
 
-let subscriber = null;
+let subscriber: string | null = null;
 let missingService = false;
 let failTimerFileRead = false;
 const managerPath = "/org/freedesktop/systemd1";
 const managerIface = "org.freedesktop.systemd1.Manager";
 registrationIds.push(connection.register_object(managerPath,
-  nodeInfo.lookup_interface(managerIface),
+  requireValue(nodeInfo.lookup_interface(managerIface), "Mock interface must exist"),
   (_conn, sender, _path, _iface, method, args, invocation) => {
     if (method === "Subscribe") {
       subscriber = sender;
@@ -184,7 +182,7 @@ registrationIds.push(connection.register_object(managerPath,
       invocation.return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", method);
     }
   }, null, null));
-function changeFileState(value) {
+function changeFileState(value: string) {
   timerUnitProperties.set("UnitFileState", value);
   assert(subscriber, "Manager.Subscribe must precede file signals");
   connection.emit_signal(null, managerPath, managerIface, "UnitFilesChanged", new GLib.Variant("()", []));
@@ -202,7 +200,7 @@ try {
     -1,
     null,
   );
-  assert(nameReply.get_child_value(0).get_uint32() === 1, "Mock bus should own org.freedesktop.systemd1");
+  assert(requireValue(nameReply, "D-Bus name reply must exist").get_child_value(0).get_uint32() === 1, "Mock bus should own org.freedesktop.systemd1");
 
   const store = new IndicatorStateStore();
   const provider = new SystemdUupdStateProvider(store);
@@ -325,8 +323,8 @@ try {
     assert(stateChangeCount > beforeChangeCount, "Provider should emit state-changed after D-Bus properties change");
     // Unit removal without a PropertiesChanged notification must clear stale service status.
     missingService = true;
-    connection.unregister_object(registrationIds[2]);
-    connection.unregister_object(registrationIds[3]);
+    connection.unregister_object(requireValue(registrationIds[2], "Registration must exist"));
+    connection.unregister_object(requireValue(registrationIds[3], "Registration must exist"));
     registrationIds[2] = 0;
     registrationIds[3] = 0;
     connection.emit_signal(null, managerPath, managerIface, "UnitRemoved",
@@ -337,8 +335,8 @@ try {
       "missing service must not be idle");
     missingService = false;
     for (const i of [2, 3]) {
-      const [path, iface, props] = registeredObjects[i];
-      registrationIds[i] = connection.register_object(path, nodeInfo.lookup_interface(iface),
+      const [path, iface, props] = requireValue(registeredObjects[i], "Registered object must exist");
+      registrationIds[i] = connection.register_object(path, requireValue(nodeInfo.lookup_interface(iface), "Mock interface must exist"),
         null, makePropertyGetter(props), null);
     }
     connection.emit_signal(null, managerPath, managerIface, "UnitNew",

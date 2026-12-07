@@ -27,13 +27,13 @@ echo "==> Compile TypeScript tests and link staged extension"
 npm run build:tests
 
 echo "==> Run GJS unit tests against staged extension"
-for test in test-artifacts/tests/settings.js tests/deployment-status.js tests/coordinator.js test-artifacts/tests/state.js test-artifacts/tests/formatting.js test-artifacts/tests/notifications.js test-artifacts/tests/release-check.js; do
+for test in test-artifacts/tests/settings.js tests/deployment-status.js test-artifacts/tests/coordinator.js test-artifacts/tests/state.js test-artifacts/tests/formatting.js test-artifacts/tests/notifications.js test-artifacts/tests/release-check.js; do
   [ -f "$test" ] || { echo "ERROR: required test is missing: $test" >&2; exit 1; }
   GSETTINGS_BACKEND=memory gjs -m "$test"
 done
 
 echo "==> Exercise the systemd adapter against a private D-Bus service"
-dbus-run-session -- bash -c 'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; gjs -m tests/systemd-provider-dbus.js'
+dbus-run-session -- bash -c 'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; gjs -m test-artifacts/tests/systemd-provider-dbus.js'
 
 echo "==> Exercise rpm-ostree deployment reads against a private D-Bus service"
 dbus-run-session -- bash -c 'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; gjs -m test-artifacts/tests/rpm-ostree-dbus.js'

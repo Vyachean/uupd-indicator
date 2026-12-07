@@ -1,39 +1,40 @@
+import { assert, requireValue } from "./assert.js";
+import { IndicatorStateStore, type DeploymentUpdate } from "../src/lib/state.js";
+import type { Cancellable, DeploymentCheckResult } from "../src/lib/deploymentStatusProvider.js";
 import GLib from "gi://GLib";
-import Gio from "gi://Gio";
 import {
   hasDeploymentChange,
   createDeploymentStatusCoordinator,
-} from "../dist/uupd-indicator@vyachean.github.io/lib/deploymentStatusCoordinator.js";
+} from "../src/lib/deploymentStatusCoordinator.js";
 
-function assert(condition, message) {
-  if (!condition)
-    throw new Error(message);
-}
 
 function flushMicrotasks() {
-  return new Promise(resolve => setTimeout(resolve, 0));
+  return new Promise<void>(resolve => { setTimeout(resolve, 0); });
 }
 
-function createProvider(initialActiveState = "inactive") {
-  let serviceActiveState = initialActiveState;
-  let serviceSubState = null;
-  const listeners = new Set();
-  const deploymentUpdates = [];
+class TestProvider extends IndicatorStateStore {
+  private readonly deploymentUpdates: DeploymentUpdate[] = [];
 
-  return {
-    getState() { return { serviceActiveState, serviceSubState }; },
-    setServiceActiveState(next, nextSubState = null) {
-      serviceActiveState = next;
-      serviceSubState = nextSubState;
-      for (const cb of listeners) cb();
-    },
-    updateDeploymentStatus(s) { deploymentUpdates.push(s); },
-    getDeploymentUpdates() { return deploymentUpdates; },
-    subscribe(cb) {
-      listeners.add(cb);
-      return () => { listeners.delete(cb); };
-    },
-  };
+  constructor(initialActiveState = "inactive") {
+    super();
+    this.setServiceActiveState(initialActiveState);
+  }
+
+  setServiceActiveState(next: string, nextSubState: string | null = null): void {
+    this.patchSystemdState({ serviceActiveState: next, serviceSubState: nextSubState });
+  }
+
+  override updateDeploymentStatus(update: DeploymentUpdate): void {
+    this.deploymentUpdates.push(update);
+  }
+
+  getDeploymentUpdates(): DeploymentUpdate[] {
+    return this.deploymentUpdates;
+  }
+}
+
+function createProvider(): TestProvider {
+  return new TestProvider();
 }
 
 // --- Test 0: systemd restart delay is not completion or update work ---
@@ -66,7 +67,7 @@ function createProvider(initialActiveState = "inactive") {
 // --- Test 1: Initial check runs on creation ---
 {
   let checkCount = 0;
-  const mockCheck = () => {
+  const mockCheck = (): Promise<DeploymentCheckResult> => {
     checkCount++;
     return Promise.resolve({ status: "clean", source: "bootc", checkedAt: 1 });
   };
@@ -82,19 +83,19 @@ function createProvider(initialActiveState = "inactive") {
 
   const updates = provider.getDeploymentUpdates();
   assert(updates.length === 1, "Initial check result should be applied");
-  assert(updates[0].status === "clean", "Initial check result should be clean");
+  assert(requireValue(updates[0], "Expected deployment update").status === "clean", "Initial check result should be clean");
 
   coordinator.destroy();
 }
 
 // --- Test 2: Pending check deferred while another check is running ---
 {
-  const resolvers = [];
+  const resolvers: ((value: DeploymentCheckResult) => void)[] = [];
   let checkCount = 0;
 
-  const mockCheck = () => {
+  const mockCheck = (): Promise<DeploymentCheckResult> => {
     checkCount++;
-    return new Promise(resolve => resolvers.push(resolve));
+    return new Promise<DeploymentCheckResult>(resolve => { resolvers.push(resolve); });
   };
 
   const provider = createProvider();
@@ -112,16 +113,16 @@ function createProvider(initialActiveState = "inactive") {
   assert(checkCount === 1, "Second check should not start while first is still running");
 
   // Resolve the first check
-  resolvers[0]({ status: "reboot-required", source: "bootc", checkedAt: 1 });
+  requireValue(resolvers[0], "Expected pending resolver")({ status: "reboot-required", source: "bootc", checkedAt: 1 });
   await flushMicrotasks();
 
   assert(checkCount === 2, "Pending check should run after first check completes");
 
   const updates = provider.getDeploymentUpdates();
   assert(updates.length >= 1, "First result should have been applied");
-  assert(updates[0].status === "reboot-required", "First check result should be reboot-required");
+  assert(requireValue(updates[0], "Expected deployment update").status === "reboot-required", "First check result should be reboot-required");
 
-  resolvers[1]({ status: "clean", source: "bootc", checkedAt: 2 });
+  requireValue(resolvers[1], "Expected pending resolver")({ status: "clean", source: "bootc", checkedAt: 2 });
   await flushMicrotasks();
   assert(updates.length === 2, "Second result should also be applied");
 
@@ -130,12 +131,12 @@ function createProvider(initialActiveState = "inactive") {
 
 // --- Test 3: Multiple pending requests collapse into one deferred check ---
 {
-  const resolvers = [];
+  const resolvers: ((value: DeploymentCheckResult) => void)[] = [];
   let checkCount = 0;
 
-  const mockCheck = () => {
+  const mockCheck = (): Promise<DeploymentCheckResult> => {
     checkCount++;
-    return new Promise(resolve => resolvers.push(resolve));
+    return new Promise<DeploymentCheckResult>(resolve => { resolvers.push(resolve); });
   };
 
   const provider = createProvider();
@@ -152,12 +153,12 @@ function createProvider(initialActiveState = "inactive") {
 
   assert(checkCount === 1, "Only one check should be running, others should be collapsed into one pending");
 
-  resolvers[0]({ status: "clean", source: "bootc", checkedAt: 1 });
+  requireValue(resolvers[0], "Expected pending resolver")({ status: "clean", source: "bootc", checkedAt: 1 });
   await flushMicrotasks();
 
   assert(checkCount === 2, "Exactly one pending check should run after first completes, not one per request");
 
-  resolvers[1]({ status: "clean", source: "bootc", checkedAt: 2 });
+  requireValue(resolvers[1], "Expected pending resolver")({ status: "clean", source: "bootc", checkedAt: 2 });
   await flushMicrotasks();
   assert(checkCount === 2, "No further checks after the deferred one resolves");
 
@@ -166,11 +167,11 @@ function createProvider(initialActiveState = "inactive") {
 
 // --- Test 6: Destroyed coordinator does not apply results ---
 {
-  const resolvers = [];
-  const cancellables = [];
-  const mockCheck = cancellable => {
+  const resolvers: ((value: DeploymentCheckResult) => void)[] = [];
+  const cancellables: Cancellable[] = [];
+  const mockCheck = (cancellable: Cancellable): Promise<DeploymentCheckResult> => {
     cancellables.push(cancellable);
-    return new Promise(resolve => resolvers.push(resolve));
+    return new Promise<DeploymentCheckResult>(resolve => { resolvers.push(resolve); });
   };
 
   const provider = createProvider();
@@ -181,9 +182,9 @@ function createProvider(initialActiveState = "inactive") {
 
   coordinator.destroy();
   assert(cancellables.length === 1, "Destroy test should start exactly one check");
-  assert(cancellables[0].is_cancelled(), "Destroy should cancel the active deployment check");
+  assert(requireValue(cancellables[0], "Expected cancellable").is_cancelled(), "Destroy should cancel the active deployment check");
 
-  resolvers[0]({ status: "reboot-required", source: "bootc", checkedAt: 1 });
+  requireValue(resolvers[0], "Expected pending resolver")({ status: "reboot-required", source: "bootc", checkedAt: 1 });
   await flushMicrotasks();
 
   const nonUnknown = provider.getDeploymentUpdates().filter(u => u.status !== "unknown");
@@ -192,15 +193,15 @@ function createProvider(initialActiveState = "inactive") {
 
 // --- Test 7: Destroy cancels a pending deployment check ---
 {
-  let capturedCancellable = null;
+  const capture: { cancellable: Cancellable | null } = { cancellable: null };
   let cancelSignalCount = 0;
-  const mockCheck = cancellable => {
-    capturedCancellable = cancellable;
+  const mockCheck = (cancellable: Cancellable): Promise<DeploymentCheckResult> => {
+    capture.cancellable = cancellable;
     cancellable.connect(() => {
       cancelSignalCount++;
     });
 
-    return new Promise(() => {
+    return new Promise<DeploymentCheckResult>(() => {
     });
   };
 
@@ -210,18 +211,18 @@ function createProvider(initialActiveState = "inactive") {
     checkDeploymentStatus: mockCheck,
   });
 
-  assert(capturedCancellable !== null, "Coordinator should pass a cancellable to deployment checks");
+  assert(capture.cancellable !== null, "Coordinator should pass a cancellable to deployment checks");
 
   coordinator.destroy();
 
-  assert(capturedCancellable.is_cancelled(), "Destroy should cancel the in-flight deployment check");
+  assert(requireValue(capture.cancellable, "Expected captured cancellable").is_cancelled(), "Destroy should cancel the in-flight deployment check");
   assert(cancelSignalCount === 1, "Destroy should emit exactly one cancellation for the in-flight check");
 }
 
 // --- Test 8: Destroyed coordinator ignores cancelled check rejection ---
 {
   const provider = createProvider();
-  const mockCheck = cancellable => new Promise((_resolve, reject) => {
+  const mockCheck = (cancellable: Cancellable): Promise<DeploymentCheckResult> => new Promise<DeploymentCheckResult>((_resolve, reject) => {
     cancellable.connect(() => reject(new Error("cancelled")));
   });
 
@@ -239,7 +240,7 @@ function createProvider(initialActiveState = "inactive") {
 
  // Verify only relevant property changes are considered.
 {
-  const signal = (changed, invalidated = []) =>
+  const signal = (changed: Record<string, GLib.Variant>, invalidated: string[] = []) =>
     new GLib.Variant("(sa{sv}as)", ["org.projectatomic.rpmostree1.Sysroot", changed, invalidated]);
   assert(!hasDeploymentChange(signal({ ActiveTransaction: new GLib.Variant("s", "") })), "Unrelated property must not trigger");
   assert(hasDeploymentChange(signal({ Deployments: new GLib.Variant("aa{sv}", []) })), "Changed deployments must trigger");
@@ -256,10 +257,10 @@ function createProvider(initialActiveState = "inactive") {
   await flushMicrotasks();
   for (let i = 0; i < 20; i++) coordinator.refresh();
   assert(count === 1, "Rapid refresh requests must not start immediate probes");
-  await new Promise(resolve => setTimeout(resolve, 180));
+  await new Promise<void>(resolve => { setTimeout(resolve, 180); });
   assert(count === 2, "Burst should collapse into exactly one trailing probe");
   coordinator.refresh();
   coordinator.destroy();
-  await new Promise(resolve => setTimeout(resolve, 180));
+  await new Promise<void>(resolve => { setTimeout(resolve, 180); });
   assert(count === 2, "Destroy must cancel scheduled refresh");
 }
