@@ -46,6 +46,14 @@
         "eslint/no-underscore-dangle": "off"
       }
     },
+    // These tests intentionally serialize Shell state changes, polling and
+    // enable/disable cycles; running the awaits concurrently invalidates them.
+    {
+      "files": ["tests/smoke-extension.ts", "tests/prefs-smoke.ts", "tests/lifecycle-smoke.ts"],
+      "rules": {
+        "eslint/no-await-in-loop": "off"
+      }
+    },
     // GJS bitflag enums are combined with bitwise OR before passing to Subprocess.new.
     // tsgolint sees the result as `number` and cannot retain the enum type.
     {
