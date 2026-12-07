@@ -539,6 +539,9 @@ export const UupdIndicator = GObject.registerClass(
       this._menuSignalId = 0;
       this._refreshDeployment = null;
       this._stopIconAnimation();
+      // The destroyed guard in _stopIconAnimation avoids actor access during
+      // teardown; explicitly stop the live icon transition before super.destroy.
+      this._icon.remove_all_transitions();
 
       this._unsubscribeState?.();
       this._unsubscribeState = null;
