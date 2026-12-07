@@ -36,7 +36,11 @@
         "src/extension.ts",
         "src/lib/indicator.ts",
         "src/lib/systemdProvider.ts",
-        "src/lib/deploymentStatusProvider.ts"
+        "src/lib/deploymentStatusProvider.ts",
+        "tests/shell-test-boundary.ts",
+        "tests/smoke-extension.ts",
+        "tests/prefs-smoke.ts",
+        "tests/lifecycle-smoke.ts"
       ],
       "rules": {
         "eslint/no-underscore-dangle": "off"

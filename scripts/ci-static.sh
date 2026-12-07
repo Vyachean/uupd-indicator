@@ -10,6 +10,12 @@ shell_version="$(gnome-shell --version)"
 printf '%s\n' "$shell_version"
 [[ "$shell_version" =~ GNOME[[:space:]]Shell[[:space:]]51([.]|$) ]] || { echo "ERROR: CI requires GNOME Shell 51" >&2; exit 1; }
 
+echo "==> Reject tracked handwritten JavaScript"
+if git ls-files -- '*.js' '*.mjs' '*.cjs' '*.jsx' | grep -q .; then
+  echo "ERROR: tracked JavaScript source found" >&2
+  exit 1
+fi
+
 echo "==> Validate source metadata JSON"
 python3 -m json.tool src/metadata.json >/dev/null
 

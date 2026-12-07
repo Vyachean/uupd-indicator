@@ -7,10 +7,10 @@ The primary runtime target is Bluefin with GNOME Shell 51. Other systems with eq
 | Check | Commands | Establishes | Does not establish |
 | --- | --- | --- | --- |
 | Static checks | `npm ci`, `npm run build`, `npm run typecheck`, `npm run lint`, `just package` | Dependencies install; strict TypeScript compiles and checks; Oxlint runs type-aware TypeScript rules; extension packaging succeeds | GNOME Shell startup, host D-Bus/systemd behavior, or visible UI on Bluefin |
-| Systemd adapter simulation | `tests/systemd-provider-dbus.js` (run by `scripts/ci-static.sh`) | D-Bus property mapping and state changes against a fake private systemd service | The host's actual systemd manager or unit state |
+| Systemd adapter simulation | `tests/systemd-provider-dbus.ts` (run by `scripts/ci-static.sh`) | D-Bus property mapping and state changes against a fake private systemd service | The host's actual systemd manager or unit state |
 | Indicator smoke | `./scripts/run-smoke-test.sh` | Packaged extension startup and behavior in GNOME Shell 51 test tooling with controlled state-store snapshots | A real desktop session, actual systemd units, or real update behavior |
-| Preferences smoke | Set `SMOKE_ARCHIVE` to the packaged ZIP and `SMOKE_TEST_SCRIPT=tests/prefs-smoke.js` when running `./scripts/run-smoke-test.sh` | Shell accepts the preferences request; a separate GTK/Adwaita window with the expected title appears and closes | Preference interaction/persistence, a real desktop session, or Bluefin GNOME 51 integration |
-| Lifecycle smoke | Set `SMOKE_ARCHIVE` to the packaged ZIP and `SMOKE_TEST_SCRIPT=tests/lifecycle-smoke.js` when running `./scripts/run-smoke-test.sh` | Five enable/disable cycles, teardown assertions, and bounded `WeakRef` collection after `System.gc()` | Long-running behavior on a user's desktop or proof against all resource retention |
+| Preferences smoke | Set `SMOKE_ARCHIVE` to the packaged ZIP and `SMOKE_TEST_SCRIPT=test-artifacts/tests/prefs-smoke.js` when running `./scripts/run-smoke-test.sh` | Shell accepts the preferences request; a separate GTK/Adwaita window with the expected title appears and closes | Preference interaction/persistence, a real desktop session, or Bluefin GNOME 51 integration |
+| Lifecycle smoke | Set `SMOKE_ARCHIVE` to the packaged ZIP and `SMOKE_TEST_SCRIPT=test-artifacts/tests/lifecycle-smoke.js` when running `./scripts/run-smoke-test.sh` | Five enable/disable cycles, teardown assertions, and bounded `WeakRef` collection after `System.gc()` | Long-running behavior on a user's desktop or proof against all resource retention |
 | Host acceptance | Steps below on Bluefin GNOME Shell 51 | Behavior in the target logged-in desktop and its real D-Bus/systemd environment | Update states that were not naturally observed during the run |
 
 Run the static workflow locally with:
@@ -35,7 +35,7 @@ To run the preferences smoke locally after building the archive with `just packa
 
 ```bash
 SMOKE_ARCHIVE="$PWD/build-artifacts/uupd-indicator@vyachean.github.io.shell-extension.zip" \
-  SMOKE_TEST_SCRIPT=tests/prefs-smoke.js \
+  SMOKE_TEST_SCRIPT=test-artifacts/tests/prefs-smoke.js \
   ./scripts/run-smoke-test.sh
 ```
 
@@ -43,7 +43,7 @@ The repeated lifecycle smoke uses the same archive:
 
 ```bash
 SMOKE_ARCHIVE="$PWD/build-artifacts/uupd-indicator@vyachean.github.io.shell-extension.zip" \
-  SMOKE_TEST_SCRIPT=tests/lifecycle-smoke.js \
+  SMOKE_TEST_SCRIPT=test-artifacts/tests/lifecycle-smoke.js \
   ./scripts/run-smoke-test.sh
 ```
 
@@ -128,7 +128,7 @@ For Shell 51 porting and review, consult the [GNOME Shell 51 extension upgrade g
 ./scripts/run-smoke-test.sh
 ```
 
-The smoke script packages the extension and runs it in a separate `gnome-shell-test-tool` environment with fake state-store snapshots from `tests/smoke-extension.js`. It does not start `uupd.service` or trigger real updates. A container may fail before extension startup because it lacks host session services; treat that result as diagnostic, not target-host acceptance.
+The smoke script packages the extension and runs it in a separate `gnome-shell-test-tool` environment with fake state-store snapshots from `tests/smoke-extension.ts`. It does not start `uupd.service` or trigger real updates. A container may fail before extension startup because it lacks host session services; treat that result as diagnostic, not target-host acceptance.
 
 Do not start `uupd.service` manually to test the indicator: it may perform an actual system update. Do not toggle automatic updates to manufacture a test state. Observe update-related states only when they occur naturally, or use the fake-state smoke test.
 

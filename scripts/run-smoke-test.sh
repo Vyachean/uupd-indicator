@@ -4,7 +4,7 @@ set -euo pipefail
 UUID="uupd-indicator@vyachean.github.io"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
-TEST_SCRIPT="${SMOKE_TEST_SCRIPT:-$REPO_ROOT/tests/smoke-extension.js}"
+TEST_SCRIPT="${SMOKE_TEST_SCRIPT:-$REPO_ROOT/test-artifacts/tests/smoke-extension.js}"
 ZIP_PATH="${SMOKE_ARCHIVE:-$REPO_ROOT/build-artifacts/$UUID.shell-extension.zip}"
 runtime_dir=""
 system_bus_pid=""
@@ -66,11 +66,12 @@ if ! gnome-shell-test-tool --help 2>&1 | grep -F -- "--extension" >/dev/null; th
   fail "gnome-shell-test-tool is installed, but this build does not support --extension. GNOME Shell 50 or newer tooling is required for the packaged-extension smoke test."
 fi
 
-[ -f "$TEST_SCRIPT" ] || fail "smoke test script not found: $TEST_SCRIPT"
-
 if [ -z "${SMOKE_ARCHIVE:-}" ]; then
   bash "$SCRIPT_DIR/package-extension.sh"
 fi
+
+npm run --prefix "$REPO_ROOT" build:tests
+[ -f "$TEST_SCRIPT" ] || fail "smoke test script not found: $TEST_SCRIPT"
 
 [ -f "$ZIP_PATH" ] || fail "expected extension zip was not created: $ZIP_PATH"
 python3 "$SCRIPT_DIR/verify-extension-archive.py" "$ZIP_PATH"

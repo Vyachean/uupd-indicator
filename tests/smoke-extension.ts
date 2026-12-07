@@ -1,81 +1,34 @@
+import { assert, requireValue } from "./assert.js";
+import { UUID, currentIndicator, currentExtension, enableExtension, disableExtension, getRow } from "./shell-test-boundary.js";
+import type { DeploymentUpdate, SystemdState, VisibilityMode } from "../src/lib/state.js";
 import Gio from "gi://Gio";
 import St from "gi://St";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as Scripting from "resource:///org/gnome/shell/ui/scripting.js";
 
-const UUID = "uupd-indicator@vyachean.github.io";
 const VISIBILITY_AUTO = "auto";
 const VISIBILITY_ALWAYS = "always";
 
-function assert(condition, message) {
-  if (!condition)
-    throw new Error(message);
-}
 
-function getIndicator() {
-  return Main.panel.statusArea[UUID] ?? null;
-}
-
-function getExtension() {
-  const extension = Main.extensionManager?.lookup?.(UUID)
-    ?? Main.extensionManager?._extensions?.get?.(UUID)
-    ?? null;
-  return extension?.stateObj ?? extension ?? null;
-}
-
-function disableExtension() {
-  if (typeof Main.extensionManager?.disableExtension === "function") {
-    const result = Main.extensionManager.disableExtension(UUID);
-
-    if (result && typeof result.then === "function")
-      throw new Error("disableExtension() returned a Promise; update the smoke script for this GNOME Shell build");
-
-    return;
-  }
-
-  const extension = Main.extensionManager?.lookup?.(UUID)
-    ?? Main.extensionManager?._extensions?.get?.(UUID)
-    ?? null;
-
-  if (extension?.stateObj && typeof extension.stateObj.disable === "function") {
-    extension.stateObj.disable();
-    return;
-  }
-
-  throw new Error("Could not disable extension through GNOME Shell extension manager");
-}
-
-function enableExtension() {
-  if (typeof Main.extensionManager?.enableExtension === "function") {
-    const result = Main.extensionManager.enableExtension(UUID);
-    if (result && typeof result.then === "function")
-      throw new Error("enableExtension() returned a Promise; update the smoke script for this GNOME Shell build");
-    return;
-  }
-  throw new Error("Could not enable extension through GNOME Shell extension manager");
-}
-
-function assertIndicatorVisibility(expectedVisible, message) {
-  const indicator = getIndicator();
-  assert(indicator, "Indicator should still be registered in Main.panel.statusArea");
+function assertIndicatorVisibility(expectedVisible: boolean, message: string) {
+  const indicator = requireValue(currentIndicator(), "Indicator should still be registered in Main.panel.statusArea");
   assert(indicator.visible === expectedVisible, message);
 }
 
-function assertIconName(expectedIconName, message) {
-  const indicator = getIndicator();
-  assert(indicator?._icon, "Indicator icon should exist");
+function assertIconName(expectedIconName: string, message: string) {
+  const indicator = requireValue(currentIndicator(), "Indicator icon should exist");
   assert(indicator._icon.icon_name === expectedIconName, message);
 }
 
-function assertPulsing(expectedPulsing, message) {
-  const indicator = getIndicator();
+function assertPulsing(expectedPulsing: boolean, message: string) {
+  const indicator = currentIndicator();
   const shellSettings = St.Settings.get();
   const motionAllowed = shellSettings.enable_animations
     && shellSettings.reduced_motion !== St.ReducedMotion.REDUCE;
   assert(Boolean(indicator?._iconAnimation) === (expectedPulsing && motionAllowed), message);
 }
 
-function* exerciseAnimationPreferences(settings) {
+function* exerciseAnimationPreferences(settings: Gio.Settings) {
   const originalValue = settings.get_boolean("enable-animations");
   const reducedMotionActive = St.Settings.get().reduced_motion === St.ReducedMotion.REDUCE;
 
@@ -101,11 +54,8 @@ function* exerciseAnimationPreferences(settings) {
   }
 }
 
-function assertPopupValueRow(rowName, expectedLabel, expectedValue, message) {
-  const indicator = getIndicator();
-  const row = indicator?._rows?.[rowName];
-
-  assert(row, `Popup row '${rowName}' should exist`);
+function assertPopupValueRow(rowName: string, expectedLabel: string, expectedValue: string, message: string) {
+  const row = getRow(requireValue(currentIndicator(), "Indicator should exist"), rowName);
   assert(row.item.visible === true, `${message}: row should be visible`);
   assert(row.label.text === expectedLabel, `${message}: expected label '${expectedLabel}', got '${row.label.text}'`);
   assert(row.value.text === expectedValue, `${message}: expected value '${expectedValue}', got '${row.value.text}'`);
@@ -114,17 +64,12 @@ function assertPopupValueRow(rowName, expectedLabel, expectedValue, message) {
 export function* run() {
   yield Scripting.waitLeisure();
 
-  const indicator = getIndicator();
-  assert(indicator, "Indicator was not added to Main.panel.statusArea");
-  const extension = getExtension();
-  assert(extension, "Could not locate the enabled extension instance");
-  const provider = extension._provider;
-  const store = extension._state;
-  const settings = extension._settings;
-  const coordinator = extension._deploymentCoordinator;
-  assert(store && typeof store.setSystemdState === "function", "Extension state store is unavailable");
-  assert(settings && typeof settings.set_string === "function", "Native extension settings are unavailable");
-  assert(coordinator && typeof coordinator.destroy === "function", "Deployment coordinator was not initialized");
+  const indicator = requireValue(currentIndicator(), "Indicator was not added to Main.panel.statusArea");
+  const extension = requireValue(currentExtension(), "Could not locate the enabled extension instance");
+  const provider = requireValue(extension._provider, "Provider unavailable");
+  const store = requireValue(extension._state, "State store unavailable");
+  const settings = requireValue(extension._settings, "Settings unavailable");
+  const coordinator = requireValue(extension._deploymentCoordinator, "Coordinator unavailable");
 
   // Stop background D-Bus and deployment-status updates so assertions only observe
   // the explicit state snapshots supplied by this external test script.
@@ -132,12 +77,12 @@ export function* run() {
   extension._deploymentCoordinator = null;
   provider.destroy();
 
-  const setState = ({ deploymentStatus = "unknown", details, ...systemd }) => {
+  const setState = ({ deploymentStatus = "unknown", details, ...systemd }: Partial<SystemdState> & { deploymentStatus?: DeploymentUpdate["status"]; details?: DeploymentUpdate["details"] }) => {
     store.setSystemdState({ timerActiveState: "active", ...systemd });
-    store.updateDeploymentStatus({ status: deploymentStatus, source: null, checkedAt: null, details });
+    store.updateDeploymentStatus({ status: deploymentStatus, source: null, checkedAt: null, ...(details === undefined ? {} : { details }) });
   };
-  const setVisibilityMode = mode => settings.set_string("visibility-mode", mode);
-  const setShowRebootRequired = enabled => settings.set_boolean("show-reboot-required", enabled);
+  const setVisibilityMode = (mode: VisibilityMode) => settings.set_string("visibility-mode", mode);
+  const setShowRebootRequired = (enabled: boolean) => settings.set_boolean("show-reboot-required", enabled);
 
   settings.set_boolean("notify-events", false);
   setVisibilityMode(VISIBILITY_AUTO);
@@ -409,10 +354,10 @@ export function* run() {
   setState({ timerUnitFileState:"enabled", serviceActiveState:"inactive", deploymentStatus:"reboot-required",
     details: {currentVersion:"45.1", pendingVersion:"45.2", pendingId:"ostree:ui-test"} });
   assertPopupValueRow("currentVersion", "Current version", "45.1", "Retain current version when restart is hidden");
-  assert(!indicator._rows.pendingVersion.item.visible, "Hidden restart state should not expose the pending version");
+  assert(!getRow(indicator, "pendingVersion").item.visible, "Hidden restart state should not expose the pending version");
   store.updateDeploymentStatus({status:"clean",source:"rpm-ostree",checkedAt:1,
     details:{currentVersion:"x".repeat(160),pendingVersion:null,pendingId:null}});
-  assert(indicator._rows.currentVersion.value.text.length === 48, "Bound unusually long version labels");
+  assert(getRow(indicator, "currentVersion").value.text.length === 48, "Bound unusually long version labels");
 
   setVisibilityMode(VISIBILITY_AUTO);
   setState({timerUnitFileState:"enabled", timerActiveState:"failed", serviceActiveState:"inactive"});
@@ -440,20 +385,19 @@ export function* run() {
   disableExtension();
   yield Scripting.waitLeisure();
 
-  const removedIndicator = getIndicator();
+  const removedIndicator = currentIndicator();
   assert(!removedIndicator, "Indicator should be removed from status area after disable");
   assert(indicator._destroyed === true, "Indicator should be destroyed after disable");
   assert(indicator._iconAnimation === null, "Indicator animation should be cleaned up after disable");
 
   enableExtension();
   yield Scripting.waitLeisure();
-  const reenabledIndicator = getIndicator();
-  assert(reenabledIndicator, "Indicator should be registered after re-enable");
+  const reenabledIndicator = requireValue(currentIndicator(), "Indicator should be registered after re-enable");
   assert(reenabledIndicator !== indicator, "Re-enable should create a fresh indicator instance");
 
   disableExtension();
   yield Scripting.waitLeisure();
-  assert(!getIndicator(), "Indicator should be removed after the second disable");
+  assert(!currentIndicator(), "Indicator should be removed after the second disable");
   assert(reenabledIndicator._destroyed === true, "Re-enabled indicator should be destroyed on disable");
   assert(reenabledIndicator._iconAnimation === null, "Re-enabled indicator animation should be cleaned up on disable");
 }

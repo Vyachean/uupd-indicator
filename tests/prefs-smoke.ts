@@ -1,13 +1,10 @@
+import { assert, requireValue } from "./assert.js";
+import { UUID, currentIndicator } from "./shell-test-boundary.js";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as Scripting from "resource:///org/gnome/shell/ui/scripting.js";
 
-const UUID = "uupd-indicator@vyachean.github.io";
 const EXPECTED_TITLE = "Uupd Activity Indicator";
 
-function assert(condition, message) {
-  if (!condition)
-    throw new Error(message);
-}
 
 function findPreferencesWindow() {
   return global.get_window_actors()
@@ -21,8 +18,7 @@ export function* run() {
   const extension = Main.extensionManager.lookup(UUID);
   assert(extension, `Extension ${UUID} should be enabled before opening preferences`);
 
-  const indicator = Main.panel.statusArea[UUID];
-  assert(indicator?._preferencesItem, "Preferences action is available");
+  const indicator = requireValue(currentIndicator(), "Preferences action is available");
   indicator._preferencesItem.activate(global.get_current_time());
 
   let preferencesWindow = null;
@@ -33,13 +29,13 @@ export function* run() {
       break;
   }
 
-  assert(preferencesWindow, `The separate GTK/Adwaita preferences window '${EXPECTED_TITLE}' should appear`);
+  const window = requireValue(preferencesWindow, "Preferences window should appear");
   assert(
-    preferencesWindow.get_title() === EXPECTED_TITLE,
-    `Expected preferences window title '${EXPECTED_TITLE}', got '${preferencesWindow.get_title()}'`
+    window.get_title() === EXPECTED_TITLE,
+    `Expected preferences window title '${EXPECTED_TITLE}', got '${window.get_title()}'`
   );
 
-  preferencesWindow.delete(global.get_current_time());
+  window.delete(global.get_current_time());
   for (let attempt = 0; attempt < 50; attempt++) {
     yield Scripting.sleep(100);
     if (!findPreferencesWindow())

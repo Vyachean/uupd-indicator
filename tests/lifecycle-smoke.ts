@@ -1,38 +1,12 @@
-import Gio from "gi://Gio";
-import St from "gi://St";
+import { assert, requireValue } from "./assert.js";
+import { UUID, currentIndicator, currentExtension, enableExtension, disableExtension, type TestExtension, type TestProvider, type TestIndicator } from "./shell-test-boundary.js";
 import System from "system";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as Scripting from "resource:///org/gnome/shell/ui/scripting.js";
 
-const UUID = "uupd-indicator@vyachean.github.io";
 const EXPECTED_PREFS_TITLE = "Uupd Activity Indicator";
 const ITERATIONS = 5;
 
-function assert(condition, message) {
-  if (!condition)
-    throw new Error(message);
-}
-
-function currentExtension() {
-  const extension = Main.extensionManager.lookup(UUID)
-    ?? Main.extensionManager._extensions?.get?.(UUID)
-    ?? null;
-  return extension?.stateObj ?? extension;
-}
-
-function currentIndicator() {
-  return Main.panel.statusArea[UUID] ?? null;
-}
-
-function enableExtension() {
-  const result = Main.extensionManager.enableExtension(UUID);
-  assert(!result || typeof result.then !== "function", "Expected synchronous GNOME Shell enableExtension()");
-}
-
-function disableExtension() {
-  const result = Main.extensionManager.disableExtension(UUID);
-  assert(!result || typeof result.then !== "function", "Expected synchronous GNOME Shell disableExtension()");
-}
 
 function findPrefsWindow() {
   return global.get_window_actors()
@@ -49,8 +23,7 @@ function* openAndClosePrefs() {
     if (window)
       break;
   }
-  assert(window, "Preferences window should appear on every lifecycle iteration");
-  window.delete(global.get_current_time());
+  requireValue(window, "Preferences window should appear on every lifecycle iteration").delete(global.get_current_time());
   for (let attempt = 0; attempt < 50; attempt++) {
     yield Scripting.sleep(100);
     if (!findPrefsWindow())
@@ -59,13 +32,11 @@ function* openAndClosePrefs() {
   throw new Error("Preferences window should close after dismissal");
 }
 
-function prepareActivePulse(extension) {
-  const provider = extension._provider;
-  const store = extension._state;
-  const coordinator = extension._deploymentCoordinator;
-  const indicator = extension._indicator;
-  assert(store && typeof store.setSystemdState === "function", "State store is unavailable");
-  assert(coordinator && typeof coordinator.destroy === "function", "Deployment coordinator is unavailable");
+function prepareActivePulse(extension: TestExtension) {
+  const provider = requireValue(extension._provider, "Provider unavailable");
+  const store = requireValue(extension._state, "State store unavailable");
+  const coordinator = requireValue(extension._deploymentCoordinator, "Deployment coordinator unavailable");
+  const indicator = requireValue(extension._indicator, "Indicator unavailable");
   assert(indicator === currentIndicator(), "Extension indicator should match panel status area");
 
   // Prevent asynchronous status polling from replacing this deterministic active state.
@@ -79,7 +50,7 @@ function prepareActivePulse(extension) {
   return { provider, indicator };
 }
 
-function checkTeardown(extension, provider, indicator) {
+function checkTeardown(extension: TestExtension, provider: TestProvider, indicator: TestIndicator) {
   assert(!currentIndicator(), "Disable should remove the indicator from the panel status area");
   assert(indicator._destroyed, "Disabled indicator should be marked destroyed");
   assert(indicator._iconAnimation === null, "Disabled indicator should remove its pulse timeout");
@@ -97,7 +68,7 @@ function checkTeardown(extension, provider, indicator) {
   "Extension disable should release its owned provider, coordinator, indicator, and settings");
 }
 
-function* collectRetiredObjects(retiredReferences) {
+function* collectRetiredObjects(retiredReferences: WeakRef<TestIndicator | TestProvider>[]) {
   // GJS's System.gc() is exposed by its built-in `system` module. The bounded
   // wait allows cancelled D-Bus proxy callbacks and Shell idle work to settle.
   for (let attempt = 0; attempt < 20; attempt++) {
@@ -112,12 +83,12 @@ function* collectRetiredObjects(retiredReferences) {
 
 export function* run() {
   yield Scripting.waitLeisure();
-  const retiredReferences = [];
+  const retiredReferences: WeakRef<TestIndicator | TestProvider>[] = [];
 
   for (let iteration = 1; iteration <= ITERATIONS; iteration++) {
-    let extension = currentExtension();
-    assert(extension && currentIndicator(), `Extension should start enabled at iteration ${iteration}`);
-    let { provider, indicator } = prepareActivePulse(extension);
+    let extension: TestExtension | null = requireValue(currentExtension(), "Extension should exist");
+    assert(currentIndicator(), `Extension should start enabled at iteration ${iteration}`);
+    let { provider, indicator }: { provider: TestProvider | null; indicator: TestIndicator | null } = prepareActivePulse(extension);
     yield Scripting.waitLeisure();
     assert(indicator.visible, "Active update should display the indicator before teardown");
     assert(indicator._iconAnimation, "Active update should hold a pulse source before teardown");
