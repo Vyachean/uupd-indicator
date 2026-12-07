@@ -310,7 +310,7 @@ assert(
       return {
         communicate_utf8_async(_stdin, cancellable, callback) {
           requireValue(cancellable, "Expected command cancellable").connect(() => {
-            const completion = requireValue(callback, "Expected subprocess callback");
+            const completion = callback;
             void Promise.resolve().then(() => completion(null, Gio.Task.new(null, null, null)));
           });
         },
@@ -396,7 +396,7 @@ assert((await runCommandOutput([echo, "probe"])).trim() === "probe",
     subprocessFactory() {
       return {
         communicate_utf8_async(_stdin, _cancellable, callback) {
-          pendingCompletion.finish = () => requireValue(callback, "Expected subprocess callback")(null, Gio.Task.new(null, null, null));
+          pendingCompletion.finish = () => callback(null, Gio.Task.new(null, null, null));
         },
         communicate_utf8_finish() {
           throw new Error("cancelled");
