@@ -1,6 +1,8 @@
 import { assert, requireValue } from "./assert.js";
 import { settleShell, smokeCheckpoint, waitForIndicatorPresence, markSmokeCompleted, UUID, currentIndicator, currentExtension, enableExtension, disableExtension, type TestExtension, type TestProvider, type TestIndicator, type Coordinator } from "./shell-test-boundary.js";
 import System from "system";
+import Gio from "gi://Gio";
+import GLib from "gi://GLib";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as Scripting from "resource:///org/gnome/shell/ui/scripting.js";
 
@@ -137,29 +139,70 @@ async function retireLiveBackends(): Promise<RetiredObjects> {
   const coordinator = requireValue(extension._deploymentCoordinator, "Live coordinator unavailable");
   const indicator = requireValue(extension._indicator, "Live indicator unavailable");
   const store = requireValue(extension._state, "Live store unavailable");
-  for (let attempt = 0; attempt < 50 && !provider._bus; attempt++)
-    await Scripting.sleep(100);
-  assert(provider._bus && provider._watchId && provider._signalIds.length > 0,
-    "Provider must own a native connection and subscriptions before disable");
-  const cancellable = requireValue(provider._initCancellable, "Provider cancellable unavailable");
-  assert(!cancellable.is_cancelled() && !provider._destroyed, "Provider must still be active");
-  coordinator.refresh();
-  const retired = { iteration: 0, indicator: new WeakRef(indicator), provider: new WeakRef(provider),
-    coordinator: new WeakRef(coordinator) };
-  let updates = 0;
-  const unsubscribe = store.subscribe(() => { updates++; });
+  // Own systemd only on the runner's disposable system bus. Never claim its
+  // name or export the mock service on a host's real system bus.
+  const runtime = requireValue(GLib.getenv("XDG_RUNTIME_DIR"), "Smoke runtime is missing");
+  assert(GLib.getenv("DBUS_SYSTEM_BUS_ADDRESS")?.startsWith("unix:path=" + runtime + "/system-bus.sock"),
+    "Lifecycle fixture requires the runner's isolated system bus");
+  const bus = Gio.DBus.system;
+  const serviceName = "org.freedesktop.systemd1";
+  const managerPath = "/org/freedesktop/systemd1";
+  const interfaceInfo = requireValue(Gio.DBusNodeInfo.new_for_xml(
+    '<node><interface name="org.freedesktop.systemd1.Manager"><method name="Subscribe"/></interface></node>'
+  ).lookup_interface("org.freedesktop.systemd1.Manager"), "Mock manager interface unavailable");
+  const fixture: { invocation: Gio.DBusMethodInvocation | null; calls: number } = { invocation: null, calls: 0 };
+  const registration = bus.register_object(managerPath, interfaceInfo,
+    (_conn: Gio.DBusConnection, _sender: string, _path: string, _iface: string, method: string,
+      _args: GLib.Variant, invocation: Gio.DBusMethodInvocation) => {
+      if (method === "Subscribe" && !fixture.invocation) {
+        fixture.calls++;
+        fixture.invocation = invocation; // Deliberately hold the reply until disable.
+      } else {
+        invocation.return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", method);
+      }
+    }, null, null);
+  let ownsName = false;
   try {
-    disableExtension();
-    await waitForIndicatorPresence(false);
-    checkTeardown(extension, provider, indicator);
-    assert(cancellable.is_cancelled(), "Production disable must cancel the live provider");
+    const reply = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+      "RequestName", new GLib.Variant("(su)", [serviceName, 4]), new GLib.VariantType("(u)"),
+      Gio.DBusCallFlags.NONE, 5000, null);
+    ownsName = reply?.get_child_value(0).get_uint32() === 1;
+    assert(ownsName, "Mock must own the private systemd name");
+    for (let attempt = 0; attempt < 50 && !fixture.invocation; attempt++)
+      await Scripting.sleep(100);
+    const pending = requireValue(fixture.invocation, "Live provider must issue an in-flight Subscribe call");
+    assert(provider._bus && provider._watchId && provider._signalIds.length > 0,
+      "Provider must own a native connection and subscriptions before disable");
+    const cancellable = requireValue(provider._initCancellable, "Provider cancellable unavailable");
+    assert(!cancellable.is_cancelled() && !provider._destroyed, "Provider must still be active");
     coordinator.refresh();
-    await Scripting.sleep(500);
-    assert(updates === 0, "Retired backends must not mutate the old store after disable");
+    const retired = { iteration: 0, indicator: new WeakRef(indicator), provider: new WeakRef(provider),
+      coordinator: new WeakRef(coordinator) };
+    let updates = 0;
+    const unsubscribe = store.subscribe(() => { updates++; });
+    try {
+      disableExtension();
+      await waitForIndicatorPresence(false);
+      checkTeardown(extension, provider, indicator);
+      assert(cancellable.is_cancelled(), "Production disable must cancel the live provider");
+      pending.return_value(new GLib.Variant("()", []));
+      fixture.invocation = null;
+      coordinator.refresh();
+      await Scripting.sleep(500);
+      assert(updates === 0, "Retired backends must not mutate the old store after disable");
+      assert(fixture.calls === 1, "Retired provider must not issue another Subscribe call");
+    } finally {
+      unsubscribe();
+    }
+    return retired;
   } finally {
-    unsubscribe();
+    fixture.invocation?.return_dbus_error("org.freedesktop.DBus.Error.Failed", "Fixture cleanup");
+    bus.unregister_object(registration);
+    if (ownsName)
+      bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+        "ReleaseName", new GLib.Variant("(s)", [serviceName]), new GLib.VariantType("(u)"),
+        Gio.DBusCallFlags.NONE, 5000, null);
   }
-  return retired;
 }
 
 export async function run() {
