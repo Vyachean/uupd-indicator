@@ -1,3 +1,4 @@
+import { assert } from "./assert.js";
 import {
   createInitialState,
   lastSuccessfulRun,
@@ -7,12 +8,8 @@ import {
   isServiceActiveOrStarting,
   isServiceUpdating,
   isTimerEnabled,
-} from "../dist/uupd-indicator@vyachean.github.io/lib/state.js";
+} from "../src/lib/state.js";
 
-function assert(condition, message) {
-  if (!condition)
-    throw new Error(message);
-}
 
 assert(isServiceUpdating("active"), "active service should count as updating");
 assert(isServiceUpdating("activating"), "activating service should count as updating");
@@ -55,7 +52,7 @@ const failed = { ...initial, serviceActiveState: "failed" };
 assert(deriveIndicatorState(failed).mode === "failed", "failure should take priority over deployment status");
 assert(deriveIndicatorState(failed, { failureDismissed: true }).mode === "hidden", "dismissed failure should be hidden in auto mode");
 
-const rebootRequired = { ...initial, deploymentStatus: "reboot-required" };
+const rebootRequired: ReturnType<typeof createInitialState> = { ...initial, deploymentStatus: "reboot-required" };
 assert(deriveIndicatorState(rebootRequired).mode === "reboot-required", "reboot status should be shown by default");
 assert(deriveIndicatorState(rebootRequired, { showRebootRequired: false }).mode === "hidden", "disabled reboot notices should be hidden");
 

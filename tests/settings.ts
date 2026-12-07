@@ -1,15 +1,13 @@
+import { assert, requireValue } from "./assert.js";
 import Gio from "gi://Gio";
 import {
   getVisibilityMode, getShowRebootRequired, SETTINGS_SCHEMA_ID,
   VISIBILITY_MODE_KEY, SHOW_REBOOT_REQUIRED_KEY,
-} from "../dist/uupd-indicator@vyachean.github.io/lib/settings.js";
+} from "../src/lib/settings.js";
 
-function assert(condition, message) {
-  if (!condition) throw new Error(message);
-}
 const source = Gio.SettingsSchemaSource.new_from_directory(
   "dist/uupd-indicator@vyachean.github.io/schemas", null, false);
-const schema = source.lookup(SETTINGS_SCHEMA_ID, false);
+const schema = requireValue(source.lookup(SETTINGS_SCHEMA_ID, false), "Test schema must exist");
 const settings = new Gio.Settings({ settings_schema: schema });
 const another = new Gio.Settings({ settings_schema: schema });
 settings.reset(VISIBILITY_MODE_KEY);

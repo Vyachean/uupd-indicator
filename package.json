@@ -7,8 +7,9 @@
   },
   "scripts": {
     "build": "node --experimental-strip-types scripts/build-extension.ts",
-    "typecheck": "tsc --noEmit && tsc --project scripts/tsconfig.json",
-    "lint": "oxlint --config .oxlintrc.json src types scripts/build-extension.ts"
+    "typecheck": "tsc --noEmit && tsc --project scripts/tsconfig.json && tsc --project tests/tsconfig.json --noEmit",
+    "lint": "oxlint --config .oxlintrc.json src types scripts/build-extension.ts tests/*.ts",
+    "build:tests": "rm -rf -- test-artifacts && tsc --project tests/tsconfig.json && rm -rf -- test-artifacts/src && ln -s ../dist/uupd-indicator@vyachean.github.io test-artifacts/src"
   },
   "devDependencies": {
     "@girs/gjs": "5.6.0",

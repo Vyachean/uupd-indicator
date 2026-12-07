@@ -1,10 +1,10 @@
+import { assert, requireValue } from "./assert.js";
 import Gio from "gi://Gio";
 import GLib from "gi://GLib";
 import Soup from "gi://Soup?version=3.0";
-import { checkStableRelease, parseReleaseResponse } from "../dist/uupd-indicator@vyachean.github.io/lib/releaseCheck.js";
+import { checkStableRelease, parseReleaseResponse } from "../src/lib/releaseCheck.js";
 
-const assert = (condition, message) => { if (!condition) throw new Error(message); };
-const reply = (tag_name, overrides = {}) => JSON.stringify({ tag_name, draft: false, prerelease: false, ...overrides }) + "\n200";
+const reply = (tag_name: string, overrides: { draft?: boolean; prerelease?: boolean } = {}) => JSON.stringify({ tag_name, draft: false, prerelease: false, ...overrides }) + "\n200";
 assert(parseReleaseResponse(reply("v4"), 3).status === "available", "New stable version");
 assert(parseReleaseResponse(reply("v3"), 3).status === "current", "Same version");
 assert(parseReleaseResponse(reply("v3"), 4).status === "current", "Never suggest downgrade");
@@ -41,8 +41,8 @@ server.add_handler(null, (_server, message, path) => {
   message.set_response("application/json", Soup.MemoryUse.COPY, new TextEncoder().encode(body));
 });
 server.listen_local(0, Soup.ServerListenOptions.IPV4_ONLY);
-const base = server.get_uris()[0].to_string().replace(/\/$/, "");
-const request = path => checkStableRelease(4, new Gio.Cancellable(), base + path);
+const base = requireValue(server.get_uris()[0], "Local Soup server must expose a URI").to_string().replace(/\/$/, "");
+const request = (path: string) => checkStableRelease(4, new Gio.Cancellable(), base + path);
 try {
   const observed = await request("/ok");
   assert(observed.status === "available" && observed.version === 5, "Real Soup async transport");
@@ -56,7 +56,7 @@ try {
     return GLib.SOURCE_REMOVE;
   });
   assert((await pending).status === "error", "Cancel an in-flight request");
-  await new Promise(resolve => setTimeout(resolve, 250));
+  await new Promise<void>(resolve => { setTimeout(resolve, 250); });
 } finally {
   server.disconnect();
 }
