@@ -71,7 +71,10 @@ export default class UupdIndicatorExtension extends Extension {
     if (indicator && Main.panel.statusArea[this.uuid] === indicator && indicator.menu instanceof PopupMenu.PopupMenu) {
       // Close while the panel callback is still connected, so its banner
       // blocking state and the menu manager are restored before disconnecting.
-      indicator.menu.close({ animate: false });
+      // PanelMenu.Button.vfunc_hide closes without animation in GNOME 51.
+      // Use the common typed close() signature for the fallback.
+      indicator.hide();
+      indicator.menu.close();
       indicator.menu.disconnectObject(Main.panel);
     }
     indicator?.destroy();
