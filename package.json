@@ -6,14 +6,15 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "build": "node scripts/build-extension.mjs",
-    "typecheck": "tsc --noEmit",
-    "lint": "oxlint --config .oxlintrc.json src types && oxlint --config .oxlintrc-build.json scripts/build-extension.mjs"
+    "build": "node --experimental-strip-types scripts/build-extension.ts",
+    "typecheck": "tsc --noEmit && tsc --project scripts/tsconfig.json",
+    "lint": "oxlint --config .oxlintrc.json src types scripts/build-extension.ts"
   },
   "devDependencies": {
     "@girs/gjs": "5.6.0",
     "@girs/gnome-shell": "51.0.1",
     "@girs/soup-3.0": "5.6.0",
+    "@types/node": "22.20.5",
     "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009",
     "typescript": "7.0.2"
