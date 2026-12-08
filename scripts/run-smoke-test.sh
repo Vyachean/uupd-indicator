@@ -85,6 +85,7 @@ export XDG_RUNTIME_DIR="$runtime_dir"
 export XDG_DATA_HOME="$runtime_dir/data"
 export XDG_CONFIG_HOME="$runtime_dir/config"
 export XDG_CACHE_HOME="$runtime_dir/cache"
+export UUPD_SMOKE_RUNTIME="$runtime_dir"
 export UUPD_SMOKE_COMPLETION="$runtime_dir/smoke-completed"
 export UUPD_SMOKE_PROGRESS="$runtime_dir/smoke-progress"
 export PYTHONUNBUFFERED=1

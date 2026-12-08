@@ -41,8 +41,13 @@ export async function run() {
 
   // Change real GSettings while the preferences window is open. The
   // disposable XDG configuration prevents mutation of host preferences.
-  const runtime = requireValue(GLib.getenv("XDG_RUNTIME_DIR"), "Smoke runtime missing");
-  assert(GLib.getenv("XDG_CONFIG_HOME") === runtime + "/config", "Preferences smoke requires isolated config");
+  const runtime = requireValue(GLib.getenv("UUPD_SMOKE_RUNTIME"), "Smoke runtime missing");
+  // gnome-shell-test-tool creates its own temporary XDG directories and
+  // forces the keyfile backend rather than using the runner config path.
+  const config = requireValue(GLib.getenv("XDG_CONFIG_HOME"), "Smoke config missing");
+  assert(GLib.getenv("XDG_RUNTIME_DIR") === runtime && GLib.getenv("GSETTINGS_BACKEND") === "keyfile"
+    && config === GLib.get_user_config_dir() && config !== GLib.build_filenamev([GLib.get_home_dir(), ".config"]),
+  "Preferences smoke requires the GNOME test tool isolated keyfile backend");
   const settings = requireValue(currentExtension()?._settings, "Extension settings unavailable");
   const originalVisibility = settings.get_string("visibility-mode");
   const originalNotifications = settings.get_boolean("notify-events");

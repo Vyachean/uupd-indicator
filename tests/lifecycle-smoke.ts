@@ -141,7 +141,7 @@ async function retireLiveBackends(): Promise<RetiredObjects> {
   const store = requireValue(extension._state, "Live store unavailable");
   // Own systemd only on the runner's disposable system bus. Never claim its
   // name or export the mock service on a host's real system bus.
-  const runtime = requireValue(GLib.getenv("XDG_RUNTIME_DIR"), "Smoke runtime is missing");
+  const runtime = requireValue(GLib.getenv("UUPD_SMOKE_RUNTIME"), "Smoke runtime is missing");
   assert(GLib.getenv("DBUS_SYSTEM_BUS_ADDRESS")?.startsWith("unix:path=" + runtime + "/system-bus.sock"),
     "Lifecycle fixture requires the runner's isolated system bus");
   const bus = Gio.DBus.system;
@@ -166,7 +166,7 @@ async function retireLiveBackends(): Promise<RetiredObjects> {
     const reply = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
       "RequestName", new GLib.Variant("(su)", [serviceName, 4]), new GLib.VariantType("(u)"),
       Gio.DBusCallFlags.NONE, 5000, null);
-    ownsName = reply?.get_child_value(0).get_uint32() === 1;
+    ownsName = reply.get_child_value(0).get_uint32() === 1;
     assert(ownsName, "Mock must own the private systemd name");
     for (let attempt = 0; attempt < 50 && !fixture.invocation; attempt++)
       await Scripting.sleep(100);
