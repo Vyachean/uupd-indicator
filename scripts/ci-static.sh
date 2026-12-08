@@ -73,6 +73,9 @@ fi
 echo "==> Test host profiler procfs parsing"
 python3 tests/profile-shell.py
 
+echo "==> Test read-only host diagnostics"
+python3 tests/host-diagnostics.py
+
 echo "==> Test stable promotion policy without publication"
 python3 tests/release-promotion.py
 

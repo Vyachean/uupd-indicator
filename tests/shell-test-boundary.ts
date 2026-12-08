@@ -9,8 +9,8 @@ import { requireValue } from "./assert.js";
 
 export const UUID = "uupd-indicator@vyachean.github.io";
 
-type Store = Pick<IndicatorStateStore, "setSystemdState" | "updateDeploymentStatus">;
-type Coordinator = { destroy(): void };
+type Store = Pick<IndicatorStateStore, "setSystemdState" | "updateDeploymentStatus" | "getState" | "subscribe">;
+export type Coordinator = { destroy(): void; refresh(): void };
 type Action = { visible: boolean; activate(event: Clutter.Event | null): void };
 type Row = { item: { visible: boolean }; label: { text: string }; value: { text: string } };
 type Rows = Record<string, Row | undefined>;
@@ -96,10 +96,11 @@ function provider(value: unknown): value is TestProvider {
 }
 function store(value: unknown): value is Store {
   return record(value) && typeof value.setSystemdState === "function"
-    && typeof value.updateDeploymentStatus === "function";
+    && typeof value.updateDeploymentStatus === "function"
+    && typeof value.getState === "function" && typeof value.subscribe === "function";
 }
 function coordinator(value: unknown): value is Coordinator {
-  return record(value) && typeof value.destroy === "function";
+  return record(value) && typeof value.destroy === "function" && typeof value.refresh === "function";
 }
 function extension(value: unknown): value is TestExtension {
   return record(value) && typeof value.disable === "function" && nullable(value._provider, provider)
