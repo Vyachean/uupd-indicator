@@ -4,40 +4,43 @@
 
 Bluefin performs routine updates quietly in the background. The indicator gives users a small amount of context when that work may explain temporary system load, while keeping the automatic update workflow intact.
 
-## Install (recommended)
+## Install with Extstream
 
-Use [Extstream](https://github.com/Vyachean/extstream) 1.1.0 or newer in a supported GNOME 51 Wayland session. If you have the original extension UUID installed, follow the [migration instructions](#migration-from-the-original-uuid) first.
+[Extstream](https://github.com/Vyachean/extstream) is the recommended way to install and update this extension from GitHub Releases. Use Extstream 1.1.3 or newer in a supported GNOME 51 Wayland session. No root access is required. If you have the original extension UUID installed, follow the [migration instructions](#migration-from-the-original-uuid) first.
 
-Install Extstream with Homebrew (skip this if already installed):
+Install Extstream (skip if already installed):
 
 ```bash
 brew tap vyachean/extstream https://github.com/Vyachean/extstream
 brew install vyachean/extstream/extstream
+extstream --version
 ```
 
-Alternatively, install the verified binary from [Extstream releases](https://github.com/Vyachean/extstream/releases). Check `extstream --version`; older versions use a different installation workflow.
+Without Homebrew, follow [Extstream's verified archive installation instructions](https://github.com/Vyachean/extstream/blob/v1.1.3/README.md#without-homebrew).
 
-Install the indicator:
+Install the latest compatible stable release, or adopt an existing independent-UUID installation:
 
 ```bash
 extstream install https://github.com/Vyachean/uupd-indicator
 ```
 
-Review the source and choose notification approval (`y`, recommended) or explicitly authorize automatic delivery (`a`). If already installed, review the adoption prompt instead. For a fresh install, log out and back in, then enable the indicator:
+Review the source and verified release. For a new installation, choose notifications (`y`, recommended) or explicitly authorize automatic delivery (`a`), then approve periodic checks if desired. For an existing installation, review the adoption prompt: keep the current files (`y`) or queue the verified release (`r`) when eligible. Keeping files does not verify their provenance or authorize automatic delivery. After a fresh install, log out and back in, then enable the extension:
 
 ```bash
 gnome-extensions enable uupd-indicator@vyachean.github.io
 ```
 
-### Update
+### Updates
+
+Extstream manages extension updates independently of uupd and OS updates. The indicator itself does not install updates.
 
 ```bash
 extstream update uupd-indicator@vyachean.github.io
 ```
 
-GNOME applies verified pending updates at a later Shell startup. Extstream can also notify you of updates or deliver them automatically with explicit per-source authorization. If periodic setup fails, run `extstream setup`. Native delivery does not create a new rollback backup. Do not mix Extstream with manual installers for the same tracked extension. See the [Extstream user guide](https://github.com/Vyachean/extstream/blob/v1.1.0/docs/user-guide.md) for adoption, recovery and update settings. Actual Extstream installation of this extension on Bluefin has not yet been verified.
+GNOME applies queued updates at a later supported Shell startup, usually after logout/login. Queuing is not installation and does not create a new rollback backup. Manual updates work without periodic checks. To inspect scheduling or enable it after resolving a setup problem, use `extstream status` or `extstream resume`. Change update authorization with `extstream mode uupd-indicator@vyachean.github.io notify` or `extstream mode uupd-indicator@vyachean.github.io auto`; automatic delivery requires a verified baseline and explicit authorization.
 
-Without Extstream, use [manual installation](#manual-installation-without-extstream).
+For adoption, troubleshooting, rollback and stopping tracking, see the [Extstream user guide](https://github.com/Vyachean/extstream/blob/v1.1.3/docs/user-guide.md). Do not mix Extstream with manual installers for the same UUID. The actual Extstream installation of this extension on Bluefin has not yet been verified. For a specific prerelease or offline recovery, see [standalone installation](#manual-installation-without-extstream).
 
 ## What it shows
 
@@ -54,89 +57,15 @@ The default `Auto` mode hides the indicator while idle, shows a pulsing icon whi
 gnome-extensions prefs uupd-indicator@vyachean.github.io
 ```
 
-The extension reports only states it can observe. In v4, current and next-boot deployment versions are shown only when reported by the existing deployment probe. Disabling restart-required status hides the restart indicator and pending version, not the current OS version or its event-driven probe. The last successful run is the uupd main process's successful exit time, not the time an OS update was applied; the last observed successful exit is retained in GSettings across unit unloads and sessions. It remains unknown until a successful exit is observed. Optional system notifications are off by default and are deduplicated using observed event identities stored in GSettings. Missing event identity suppresses the notification, not the indicator. Incomparable deployment identities do not repeat a pending episode until a confirmed clean state. The preferences window includes an explicit stable-release check (uses the system Soup 3 HTTP library, already provided by Fedora GNOME Shell) and a GitHub releases link; no network access is initiated unless the user presses Check or opens the link. No automatic installation. Always mode distinguishes unknown or unavailable uupd data from idle and explicitly disabled automatic updates. An independently confirmed restart requirement can still be displayed. It does not read the journal or claim exact phases, percentages, or package-level progress. Restart-required is derived from the read-only rpm-ostree system D-Bus `Deployments` property, with a timeout-bounded unprivileged `bootc status --json` fallback; unknown probe results do not produce a restart prompt. A root-only bootc command is unavailable for the current extension lifetime; other failures are retried on demand after five minutes. Deployment state is refreshed on enable, update completion, menu open, resume and relevant rpm-ostree `Deployments` changes, coalesced with at least five seconds between probe starts. External bootc-only changes may not be reflected until a refresh.
+The extension reports only states it can observe. In v4, current and next-boot deployment versions are shown only when reported by the existing deployment probe. Disabling restart-required status hides the restart indicator and pending version, not the current OS version or its event-driven probe. The last successful run is the uupd main process's successful exit time, not the time an OS update was applied; the last observed successful exit is retained in GSettings across unit unloads and sessions. It remains unknown until a successful exit is observed. Optional system notifications are off by default and are deduplicated using observed event identities stored in GSettings. Missing event identity suppresses the notification, not the indicator. Incomparable deployment identities do not repeat a pending episode until a confirmed clean state. The preferences window still offers an optional manual stable-release check and a GitHub releases link; neither installs updates. Use Extstream for update delivery. The extension itself makes no automatic release-related network requests. Always mode distinguishes unknown or unavailable uupd data from idle and explicitly disabled automatic updates. An independently confirmed restart requirement can still be displayed. It does not read the journal or claim exact phases, percentages, or package-level progress. Restart-required is derived from the read-only rpm-ostree system D-Bus `Deployments` property, with a timeout-bounded unprivileged `bootc status --json` fallback; unknown probe results do not produce a restart prompt. A root-only bootc command is unavailable for the current extension lifetime; other failures are retried on demand after five minutes. Deployment state is refreshed on enable, update completion, menu open, resume and relevant rpm-ostree `Deployments` changes, coalesced with at least five seconds between probe starts. External bootc-only changes may not be reflected until a refresh.
 
 ## Installation details
 
 ### Manual installation (without Extstream)
 
-GitHub Releases is the only distribution channel, independently of EGO. **Choose a [published release](https://github.com/Vyachean/uupd-indicator/releases) first.** If there are only test releases, use the version-specific instructions on the release page; the stable commands below intentionally fail until a stable release exists. A prerelease is not automatically selected or installed. Open Terminal in your GNOME session and copy each command block separately.
+For offline installation, a specific prerelease, or standalone recovery, see [standalone installation and recovery](docs/standalone-installation.md). Do not use another installer on an Extstream-managed copy. Source and CI builds are development/testing workflows, not the normal update path.
 
-**1. Download the installer (nothing is executed):**
-
-```bash
-curl -q -fLsS --proto '=https' --proto-redir '=https' --max-time 60 -o "$HOME/uupd-indicator-update.sh.download" https://github.com/Vyachean/uupd-indicator/releases/latest/download/uupd-indicator-update.sh && mv -- "$HOME/uupd-indicator-update.sh.download" "$HOME/uupd-indicator-update.sh"
-```
-
-Only continue if the download succeeded. [View the installer source](https://github.com/Vyachean/uupd-indicator/blob/main/uupd-indicator-update.sh) or open the downloaded file in a text editor to review it before running it.
-
-**2. Install:**
-
-```bash
-bash "$HOME/uupd-indicator-update.sh" install
-```
-
-**3. Enable:** Log out and back in, then run:
-
-```bash
-gnome-extensions enable uupd-indicator@vyachean.github.io
-```
-
-#### Manual updates
-
-Copy this command to install the newest compatible stable release:
-
-```bash
-bash "$HOME/uupd-indicator-update.sh" update
-```
-
-Log out and back in after a successful update. Your existing enabled/disabled state and preferences are retained. The same saved script can check, roll back or uninstall the extension. If the installed files need repair, use `bash "$HOME/uupd-indicator-update.sh" update --reinstall`. Download a fresh copy using step 1 to update the installer itself. For v5 and later, use the current helper before running a repair; older helpers overwrite the rollback copy during same-version reinstall.
-
-If you are migrating from the old UUID, follow the [migration instructions](https://github.com/Vyachean/uupd-indicator#migration-from-the-original-uuid) first. These commands require a published stable release. For an explicitly selected test release, open its [GitHub release page](https://github.com/Vyachean/uupd-indicator/releases) and copy its version-specific download and install commands. A downloaded helper also supports `install --tag v3`, `update --tag v3` and `check --tag v3` (replace v3 with the selected published tag). Prereleases are never selected by the default update command.
-
-The [Layout-aware App Search](https://github.com/Vyachean/gnome-extension-transcode-searchapp) independent distribution is designed to use the same explicit installer commands: `install`, `check`, `update`, `rollback`, `uninstall`, and `recover`. Each project publishes its own inspectable helper, archive and manifest; the helpers do not update themselves or the other extension. Uupd Indicator retains its integer version tags (`vN`).
-
-Both Extstream and the standalone helper use [GitHub Releases](https://github.com/Vyachean/uupd-indicator/releases). GNOME's EGO updater does not manage this extension. Prereleases require successful CI. Stable promotion requires maintainer review, successful CI and packaged runtime checks of the exact candidate, and explicit approval of its published ZIP digest. Record available Bluefin host evidence and unobserved scenarios in #15; natural update events and resource measurements are not mandatory release gates.
-
-**Standalone helper requirements:** compatible GNOME Shell, `gnome-extensions`, Bash, `jq`, `flock`, `unzip`, `sha256sum`, `glib-compile-schemas`, standard GNU coreutils and `curl` (online operations only). For this standalone helper, no root access, Python, Node.js, compiled updater, or source checkout is needed. The helper is an inspectable text script; download it before executing, never pipe remote content to a shell.
-
-Other operations (assuming the helper was saved in your home directory as above):
-
-```bash
-bash "$HOME/uupd-indicator-update.sh" check
-```
-
-```bash
-bash "$HOME/uupd-indicator-update.sh" rollback
-```
-
-```bash
-bash "$HOME/uupd-indicator-update.sh" uninstall
-```
-
-These are explicit user commands, not background jobs. Update and rollback require logout/login to load the new JavaScript. A network, integrity, or compatibility failure must not replace the installed version. The helper retains one previous working copy; same-version repair with the v5 or newer helper preserves that copy. Uninstall retains settings and rollback data. If the installer reports an interrupted transaction, restore the previous files and enabled state before retrying:
-
-```bash
-bash "$HOME/uupd-indicator-update.sh" recover
-```
-
-Do not delete the saved transaction directory until recovery succeeds.
-
-For offline installation, download the extension ZIP and `release.json` or `SHA256SUMS` from the same release, then provide the published SHA-256 to the helper:
-
-```bash
-bash "$HOME/uupd-indicator-update.sh" install --zip ./uupd-indicator.shell-extension.zip --sha256 YOUR_PUBLISHED_SHA256
-```
-
-Replace the placeholder with the actual 64-character checksum. Alternatively, verify the ZIP against the release checksum and use the standard GNOME installer:
-
-```bash
-gnome-extensions install ./uupd-indicator.shell-extension.zip
-```
-
-For an existing installation, use the helper for rollback and enabled-state preservation, or disable the extension and use `gnome-extensions install --force` followed by logout/login and restore the previous enabled state manually. Do not disable GNOME compatibility checks.
-
-See [independent release process](docs/independent-release.md) for the trust model and publication requirements.
+See [independent release process](docs/independent-release.md) for release verification and publication requirements.
 
 ## Migration from the original UUID
 
@@ -146,11 +75,11 @@ The independent fork now uses `uupd-indicator@vyachean.github.io`. The previous 
 gnome-extensions disable uupd-indicator@projectbluefin.io
 ```
 
-Log out and back in before installing or enabling the new UUID (GNOME may keep the old JavaScript/GObject types loaded until logout). Install using the release or development workflow documented here. The GSettings schema ID and path remain unchanged, so existing saved preferences are retained. Verify that the new extension works before optionally uninstalling the old user extension with `gnome-extensions uninstall uupd-indicator@projectbluefin.io`. Do not enable both copies. To roll back, disable the new extension, log out and back in, then re-enable the old copy if still installed. This is a one-time manual migration; subsequent updates use the new UUID.
+Log out and back in before installing or enabling the new UUID (GNOME may keep the old JavaScript/GObject types loaded until logout). Install using the [Extstream workflow](#install-with-extstream), or the development workflow when testing. The GSettings schema ID and path remain unchanged, so existing saved preferences are retained. Verify that the new extension works before optionally uninstalling the old user extension with `gnome-extensions uninstall uupd-indicator@projectbluefin.io`. Do not enable both copies. To roll back, disable the new extension, log out and back in, then re-enable the old copy if still installed. This is a one-time manual migration; subsequent updates use the new UUID.
 
 ## Source installation and development updates
 
-For development, use GNOME 51, Node.js 22.13+, npm, just, GJS, Python 3 and the installation requirements above. CI and release builds use the maintained Fedora 45 Node.js/npm packages, record their actual versions, and install locked JavaScript dependencies with `npm ci`. Exact Node.js/npm patch versions are deliberately not pinned so supported security updates can flow through. This provides locked dependencies and repeatable checks, not byte-identical builds. The source workflow packages the extension, then delegates local installation, update and uninstall to the same release helper. Run as your desktop user.
+For development, use GNOME 51, Node.js 22.13+, npm, just, GJS, Python 3 and the [standalone helper requirements](docs/standalone-installation.md). Do not run source installation against an Extstream-managed copy. CI and release builds use the maintained Fedora 45 Node.js/npm packages, record their actual versions, and install locked JavaScript dependencies with `npm ci`. Exact Node.js/npm patch versions are deliberately not pinned so supported security updates can flow through. This provides locked dependencies and repeatable checks, not byte-identical builds. The source workflow packages the extension, then delegates local installation, update and uninstall to the same release helper. Run as your desktop user.
 
 ```bash
 git clone https://github.com/Vyachean/uupd-indicator.git
@@ -171,6 +100,8 @@ just update
 `just update` rebuilds and refreshes the installed extension files, retaining the enabled state and using the same rollback path as a release install. After a new install, log out and back in, then run `just enable`. It does not update the operating system. To remove the installed copy while keeping the checkout, run `just uninstall`.
 
 ## Install a verified CI build
+
+This testing workflow is not the stable release update path. Do not overwrite an Extstream-managed installation with a CI archive.
 
 The required CI workflow uploads an artifact named `uupd-indicator-gnome51-shell-extension`. The downloaded GitHub artifact is an **outer ZIP wrapper**; inside it is the actual GNOME extension archive, `uupd-indicator@vyachean.github.io.shell-extension.zip`, uploaded from `build-artifacts/`. GNOME's installer needs the inner `*.shell-extension.zip`, which has `metadata.json` at its root. Extract the outer wrapper, then pass the inner archive to `gnome-extensions`. Do not extract the inner extension archive. This route needs no Node.js, npm, or source checkout on the Bluefin host.
 
