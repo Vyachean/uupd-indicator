@@ -10,6 +10,7 @@
 
 import type Gio from "gi://Gio";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
+import * as MessageTray from "resource:///org/gnome/shell/ui/messageTray.js";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 import { Extension } from "resource:///org/gnome/shell/extensions/extension.js";
 
@@ -38,8 +39,18 @@ export default class UupdIndicatorExtension extends Extension {
       this._disconnectNotifications = connectUpdateNotifications(store, this._settings, event => {
         if (event === "failed")
           Main.notify(this.gettext("Automatic update failed"), this.gettext("Check the update indicator for details."));
-        else
-          Main.notify(this.gettext("Restart required"), this.gettext("Restart to boot into the prepared system deployment."));
+        else {
+          // Main.notify() creates a transient banner that expires from the
+          // notification center. Retain restart reminders in the normal system
+          // source without bypassing Shell notification policy.
+          const source = MessageTray.getSystemSource();
+          source.addNotification(new MessageTray.Notification({
+            source,
+            title: this.gettext("Restart required"),
+            body: this.gettext("Restart to boot into the prepared system deployment."),
+            isTransient: false,
+          }));
+        }
       });
       const provider = new SystemdUupdStateProvider(store);
       this._provider = provider;

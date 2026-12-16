@@ -380,6 +380,7 @@ export async function run() {
   const failure = messages().filter(n => n.title === "Automatic update failed");
   const restart = messages().filter(n => n.title === "Restart required");
   assert(failure.length === 1 && restart.length === 1, "GNOME must receive both identified notifications");
+  assert(restart.every(notification => !notification.isTransient), "Restart notification must remain available after its banner expires");
   store.updateDeploymentStatus({status:"reboot-required",source:"bootc",checkedAt:2,
     details:{currentVersion:"45.1",pendingVersion:"45.2",pendingId:"ostree:smoke"}});
   assert(messages().filter(n => n.title === "Restart required").length === 1, "No duplicate notification on backend switch");
@@ -391,6 +392,7 @@ export async function run() {
   store.updateDeploymentStatus({status:"reboot-required",source:"bootc",checkedAt:5,
     details:{currentVersion:"45.2",pendingVersion:"45.3",pendingId:"ostree:enriched"}});
   assert(messages().filter(n => n.title === "Restart required").length === 2, "Identity enrichment must not duplicate the notification");
+  assert(messages().filter(n => n.title === "Restart required").every(n => !n.isTransient), "Both restart episodes use the non-transient system notification path");
   settings.set_boolean("notify-events", false);
 
   await Scripting.sleep(50);
@@ -399,6 +401,7 @@ export async function run() {
 
   const removedIndicator = currentIndicator();
   assert(!removedIndicator, "Indicator should be removed from status area after disable");
+  assert(messages().filter(n => n.title === "Restart required").length === 2, "Restart notifications remain in the system source after extension disable");
   assert(indicator._destroyed, "Indicator should be destroyed after disable");
   assert(indicator._iconAnimation === null, "Indicator animation should be cleaned up after disable");
 
