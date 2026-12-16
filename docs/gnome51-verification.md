@@ -62,7 +62,7 @@ Run these steps in a real logged-in Bluefin GNOME Shell 51 session. They are obs
 
    Confirm this is Bluefin and GNOME Shell 51.
 
-2. If migrating from the original UUID, follow the README migration steps first. Install/update either from source with the README commands or from the verified CI ZIP using the README's `gnome-extensions install` steps. The CI ZIP route needs no Node.js on the Bluefin host. Enable the extension, then log out and back in if the session does not load changed files.
+2. If migrating from the original UUID, follow the README migration steps first. For stable-release acceptance, install or adopt with Extstream as described in the [README](../README.md#install-with-extstream) and record the actual installed version after any queued delivery has been applied at Shell startup. For an exact prerelease, use the [standalone guide](standalone-installation.md); for development, use source or a verified CI ZIP as described in the README. Do not overwrite an Extstream-managed copy with another installer. The Extstream and CI ZIP routes need no Node.js on the Bluefin host. Log out and back in as needed and enable the extension.
 
 3. Confirm the extension identity, enabled state, and installed path:
 
