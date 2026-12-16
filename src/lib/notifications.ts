@@ -63,12 +63,17 @@ export function connectUpdateNotifications(
     const previous = settings.get_string(LAST_NOTIFIED_DEPLOYMENT_KEY);
     // Bind the boot context to the legacy identity so downgrades or manual
     // changes to the old key cannot make unrelated context authoritative.
-    const [recordedIdentity, recordedBoot] = settings.get_string(LAST_NOTIFIED_DEPLOYMENT_CONTEXT_KEY).split("\n");
-    const bootChanged = recordedIdentity === previous && Boolean(recordedBoot)
+    const [recordedIdentity, recordedBoot, recordedBooted] = settings.get_string(LAST_NOTIFIED_DEPLOYMENT_CONTEXT_KEY).split("\n");
+    const booted = state.deploymentDetails.bootedId ?? null;
+    const sameRecord = recordedIdentity === previous;
+    const bootChanged = sameRecord && Boolean(recordedBoot)
       && bootId !== null && recordedBoot !== bootId;
+    const bootedChanged = sameRecord && Boolean(recordedBooted) && booted !== null
+      && comparable(recordedBooted ?? "", booted) && recordedBooted !== booted;
 
     const remember = (identity: string): void => {
-      const context = identity + "\n" + (bootId ?? "");
+      const context = [identity, bootId ?? (sameRecord ? recordedBoot : "") ?? "",
+        booted ?? (sameRecord && !bootChanged ? recordedBooted : "") ?? ""].join("\n");
       if (settings.get_string(LAST_NOTIFIED_DEPLOYMENT_KEY) !== identity)
         settings.set_string(LAST_NOTIFIED_DEPLOYMENT_KEY, identity);
       if (settings.get_string(LAST_NOTIFIED_DEPLOYMENT_CONTEXT_KEY) !== context)
@@ -81,7 +86,7 @@ export function connectUpdateNotifications(
       return;
     }
 
-    if (previous && !bootChanged && !comparable(previous, pending)) {
+    if (previous && !bootChanged && !bootedChanged && !comparable(previous, pending)) {
       // Within a boot, ambiguity is not evidence of a second deployment.
       // Enrich an unidentified episode when a stable identity becomes known.
       // Legacy records without boot context conservatively adopt this boot.

@@ -118,3 +118,14 @@ episodes.updateDeploymentStatus({status:"unknown",source:null,checkedAt:null});
 observe(null);
 assert(attempts === 2 && settings.get_string("last-notified-deployment") !== "", "Failed dispatch remains eligible for retry");
 stop();
+
+settings.reset("last-notified-deployment");
+settings.reset("last-notified-deployment-context");
+episodes.updateDeploymentStatus({status:"unknown",source:null,checkedAt:null});
+stop = connectUpdateNotifications(episodes, settings, event => { observed.push(event); }, null);
+episodes.updateDeploymentStatus({status:"reboot-required",source:"rpm-ostree",checkedAt:1,
+  details:{currentVersion:null,pendingVersion:null,pendingId:"ostree:pending-a",bootedId:"ostree:booted-a"}});
+episodes.updateDeploymentStatus({status:"reboot-required",source:"bootc",checkedAt:2,
+  details:{currentVersion:null,pendingVersion:null,pendingId:"image:pending-b",bootedId:"ostree:booted-b"}});
+assert(observed.length === 7, "Comparable changed booted deployment permits a new ambiguous episode without kernel boot ID");
+stop();

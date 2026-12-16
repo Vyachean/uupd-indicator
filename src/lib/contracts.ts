@@ -11,4 +11,5 @@ export interface DeploymentDetails {
   currentVersion: string | null;
   pendingVersion: string | null;
   pendingId: string | null;
+  bootedId?: string | null;
 }
