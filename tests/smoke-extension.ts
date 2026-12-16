@@ -372,6 +372,7 @@ export async function run() {
   // Exercise the actual GNOME notification API, not only the callback mock.
   settings.reset("last-notified-failure");
   settings.reset("last-notified-deployment");
+  settings.reset("last-notified-deployment-context");
   setShowRebootRequired(true);
   settings.set_boolean("notify-events", true);
   setState({timerUnitFileState:"enabled",serviceActiveState:"failed",serviceExecMainExitTimestamp:123456789,
@@ -382,6 +383,14 @@ export async function run() {
   store.updateDeploymentStatus({status:"reboot-required",source:"bootc",checkedAt:2,
     details:{currentVersion:"45.1",pendingVersion:"45.2",pendingId:"ostree:smoke"}});
   assert(messages().filter(n => n.title === "Restart required").length === 1, "No duplicate notification on backend switch");
+  store.updateDeploymentStatus({status:"clean",source:"rpm-ostree",checkedAt:3});
+  store.updateDeploymentStatus({status:"reboot-required",source:"rpm-ostree",checkedAt:4,
+    details:{currentVersion:"45.2",pendingVersion:"45.3",pendingId:null}});
+  assert(messages().filter(n => n.title === "Restart required").length === 2, "GNOME must receive a confirmed unidentified restart episode");
+  store.updateDeploymentStatus({status:"unknown",source:null,checkedAt:null});
+  store.updateDeploymentStatus({status:"reboot-required",source:"bootc",checkedAt:5,
+    details:{currentVersion:"45.2",pendingVersion:"45.3",pendingId:"ostree:enriched"}});
+  assert(messages().filter(n => n.title === "Restart required").length === 2, "Identity enrichment must not duplicate the notification");
   settings.set_boolean("notify-events", false);
 
   await Scripting.sleep(50);

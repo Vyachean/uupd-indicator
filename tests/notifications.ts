@@ -50,3 +50,71 @@ errors.setSystemdState({serviceActiveState:"failed", serviceExecMainExitTimestam
 assert(observation.observed && errors.getState().serviceActiveState === "failed", "Notification failure must not interrupt other state subscribers");
 stopError();
 stopObservation();
+
+// Isolated deterministic boot contexts: missing identity, missed clean,
+ // legacy migration, late identity enrichment, and retry after dispatch error.
+settings.reset("last-notified-deployment");
+settings.reset("last-notified-deployment-context");
+const episodes = new IndicatorStateStore();
+const observed: string[] = [];
+const observe = (id: string | null) => episodes.updateDeploymentStatus({
+  status: "reboot-required", source: "rpm-ostree", checkedAt: Date.now(),
+  details: {currentVersion: "45.1", pendingVersion: "45.2", pendingId: id},
+});
+let stop = connectUpdateNotifications(episodes, settings, event => { observed.push(event); }, "boot-a");
+observe(null);
+assert(observed.length === 1, "Confirmed unidentified episode must notify");
+episodes.updateDeploymentStatus({status:"unknown",source:null,checkedAt:null});
+observe(null);
+observe("ostree:first");
+assert(observed.length === 1, "Unknown state and identity enrichment must not duplicate an episode");
+observe("ostree:second");
+assert(observed.length === 2, "A different comparable pending identity must notify");
+observe("image:second");
+assert(observed.length === 2, "Incomparable identity on the same boot is ambiguous");
+stop();
+episodes.updateDeploymentStatus({status:"unknown",source:null,checkedAt:null});
+stop = connectUpdateNotifications(episodes, settings, event => { observed.push(event); }, "boot-b");
+observe("image:third");
+assert(observed.length === 3, "Incomparable pending identity after a missed clean and new boot must notify");
+stop();
+stop = connectUpdateNotifications(episodes, settings, event => { observed.push(event); }, "boot-b");
+observe(null);
+assert(observed.length === 3, "Re-enable and lost identity must not duplicate");
+stop();
+episodes.updateDeploymentStatus({status:"unknown",source:null,checkedAt:null});
+stop = connectUpdateNotifications(episodes, settings, event => { observed.push(event); }, "boot-c");
+observe("image:third");
+assert(observed.length === 3, "Exact identity stays deduplicated across a new boot");
+episodes.updateDeploymentStatus({status:"clean",source:"rpm-ostree",checkedAt:1});
+observe(null);
+assert(observed.length === 4, "Confirmed clean ends an unidentified episode");
+stop();
+settings.set_string("last-notified-deployment", "ostree:legacy");
+settings.reset("last-notified-deployment-context");
+episodes.updateDeploymentStatus({status:"unknown",source:null,checkedAt:null});
+stop = connectUpdateNotifications(episodes, settings, event => { observed.push(event); }, "boot-c");
+observe("image:legacy");
+assert(observed.length === 4, "Legacy incomparable identity adopts current boot without guessing");
+stop();
+episodes.updateDeploymentStatus({status:"unknown",source:null,checkedAt:null});
+stop = connectUpdateNotifications(episodes, settings, event => { observed.push(event); }, "boot-d");
+observe("image:new");
+assert(observed.length === 5, "Migrated identity cannot suppress future boots indefinitely");
+stop();
+
+settings.reset("last-notified-deployment");
+settings.reset("last-notified-deployment-context");
+episodes.updateDeploymentStatus({status:"unknown",source:null,checkedAt:null});
+let attempts = 0;
+stop = connectUpdateNotifications(episodes, settings, () => {
+  attempts++;
+  if (attempts === 1)
+    throw new Error("test dispatch failure");
+}, "boot-d");
+observe(null);
+assert(settings.get_string("last-notified-deployment") === "", "Failed restart dispatch must not persist an identity");
+episodes.updateDeploymentStatus({status:"unknown",source:null,checkedAt:null});
+observe(null);
+assert(attempts === 2 && settings.get_string("last-notified-deployment") !== "", "Failed dispatch remains eligible for retry");
+stop();
