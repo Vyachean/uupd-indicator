@@ -88,6 +88,8 @@ tar -tzf "$release_dir/assets/uupd-indicator-$release_tag-source.tar.gz" > "$rel
 grep -Fxq "uupd-indicator-$release_tag/uupd-indicator-update.sh" "$release_dir/source-files"
 grep -Fxq "uupd-indicator-$release_tag/src/extension.ts" "$release_dir/source-files"
 grep -Fxq "uupd-indicator-$release_tag/LICENSE" "$release_dir/source-files"
+grep -Fq 'extstream install https://github.com/Vyachean/uupd-indicator' "$release_dir/assets/RELEASE-NOTES.md"
+grep -Fq 'extstream update uupd-indicator@vyachean.github.io' "$release_dir/assets/RELEASE-NOTES.md"
 grep -Fq 'bash "$HOME/uupd-indicator-update.sh" install --tag '"$release_tag" "$release_dir/assets/RELEASE-NOTES.md"
 grep -Fq "releases/download/$release_tag/uupd-indicator-update.sh" "$release_dir/assets/RELEASE-NOTES.md"
 echo "==> All CI checks passed"
