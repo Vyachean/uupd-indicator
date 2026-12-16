@@ -187,6 +187,7 @@ export function rpmOstreeDetails(json: unknown): DeploymentDetails {
   const pending = parseRpmOstreeJson(json) === "reboot-required" ? deployments[0] : null;
   return {
     currentVersion: isRecord(booted) ? safeLabel(booted.version) : null,
+    bootedId: isRecord(booted) ? identity("ostree", booted.checksum) ?? identity("deployment", booted.id) : null,
     pendingVersion: isRecord(pending) ? safeLabel(pending.version) : null,
     pendingId: isRecord(pending) ? identity("ostree", pending.checksum) ?? identity("deployment", pending.id) : null,
   };
@@ -200,6 +201,8 @@ export function bootcDetails(json: unknown): DeploymentDetails {
   const pending = parseBootcJson(json) === "reboot-required" && isRecord(staged) ? staged : null;
   return {
     currentVersion: isRecord(booted) && isRecord(booted.image) ? safeLabel(booted.image.version) : null,
+    bootedId: (isRecord(booted) && isRecord(booted.ostree) ? identity("ostree", booted.ostree.checksum) : null)
+      ?? (isRecord(booted) && isRecord(booted.image) ? identity("image", booted.image.imageDigest) : null),
     pendingVersion: pending && isRecord(pending.image) ? safeLabel(pending.image.version) : null,
     pendingId: (pending && isRecord(pending.ostree) ? identity("ostree", pending.ostree.checksum) : null)
       ?? (pending && isRecord(pending.image) ? identity("image", pending.image.imageDigest) : null),

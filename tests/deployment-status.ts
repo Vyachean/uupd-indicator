@@ -429,3 +429,6 @@ assert(rpmOstreeDetails({ deployments: [{booted: true, version: "45.1"}, {booted
 
 assert(rpmOstreeDetails({ deployments: [{booted:false,checksum:"commit"}, {booted:true}] }).pendingId === detailFixture.pendingId, "Both backends use the same OSTree identity");
 assert(rpmOstreeDetails({ deployments: [{booted:true,version:"bad\u0000version"}] }).currentVersion === null, "Reject control characters in deployment labels");
+
+assert(rpmOstreeDetails({deployments:[{booted:false,checksum:"new"},{booted:true,checksum:"old"}]}).bootedId === "ostree:old", "Read current deployment identity");
+assert(bootcDetails({status:{booted:{ostree:{checksum:"old"}},staged:{ostree:{checksum:"new"}}}}).bootedId === "ostree:old", "Read equivalent booted identity in bootc");

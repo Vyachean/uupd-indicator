@@ -24,10 +24,10 @@ try {
   assert(requireValue(reply, "D-Bus reply must exist").get_child_value(0).get_uint32() === 1, "mock must own rpm-ostree name");
   const clean = await probe();
   assert(clean.status === "clean" && clean.details?.currentVersion === "45.1", "booted default should be clean and carry its version");
-  deployments = [{booted: new GLib.Variant("b", false), version: new GLib.Variant("s", "45.2"), checksum: new GLib.Variant("s", "new")}, {booted: new GLib.Variant("b", true), version: new GLib.Variant("s", "45.1")}];
+  deployments = [{booted: new GLib.Variant("b", false), version: new GLib.Variant("s", "45.2"), checksum: new GLib.Variant("s", "new")}, {booted: new GLib.Variant("b", true), version: new GLib.Variant("s", "45.1"), checksum: new GLib.Variant("s", "old")}];
   const pending = await probe();
   assert(pending.status === "reboot-required" && pending.source === "rpm-ostree", "ordered deployments must retain reboot semantics");
-  assert(pending.details?.currentVersion === "45.1" && pending.details.pendingVersion === "45.2" && pending.details.pendingId === "ostree:new", "Read version and identity from the same property");
+  assert(pending.details?.currentVersion === "45.1" && pending.details.pendingVersion === "45.2" && pending.details.pendingId === "ostree:new" && pending.details.bootedId === "ostree:old", "Read version and identity from the same property");
   deployments = [{booted: new GLib.Variant("s", "invalid")}];
   assert((await probe()).status === "unknown", "malformed property must stay unknown");
   deployments = [];

@@ -9,6 +9,7 @@ export const LAST_SUCCESSFUL_RUN_KEY = "last-successful-run";
 export const NOTIFY_EVENTS_KEY = "notify-events";
 export const LAST_NOTIFIED_FAILURE_KEY = "last-notified-failure";
 export const LAST_NOTIFIED_DEPLOYMENT_KEY = "last-notified-deployment";
+export const LAST_NOTIFIED_DEPLOYMENT_CONTEXT_KEY = "last-notified-deployment-context";
 export { VISIBILITY_MODE_ALWAYS, VISIBILITY_MODE_AUTO };
 
 export function getVisibilityMode(settings: Gio.Settings | null): VisibilityMode {

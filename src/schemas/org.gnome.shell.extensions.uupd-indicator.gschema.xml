@@ -36,5 +36,9 @@
       <default>''</default>
       <summary>Last notified pending deployment</summary>
     </key>
+    <key name="last-notified-deployment-context" type="s">
+      <default>''</default>
+      <summary>Boot context of the last restart notification</summary>
+    </key>
   </schema>
 </schemalist>
