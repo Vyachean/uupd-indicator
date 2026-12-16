@@ -1,5 +1,13 @@
 # Changelog
 
+## v7 — Test release
+
+- Retain restart-required reminders in GNOME's normal notification center instead of using transient banners.
+- Allow one notification for a confirmed pending deployment without a stable identity; use observed boot and booted-deployment context to bound ambiguous deduplication. Preserve existing settings and failed-dispatch retry behavior.
+- Extend automated checks for notification dispatch, deduplication, in-flight provider teardown, settings persistence across extension reload and safe host diagnostics.
+- Recommend Extstream 1.1.3 or newer for stable installation and updates; retain the standalone exact-release workflow for prereleases and recovery.
+- Real Bluefin acceptance and the cause of the earlier missed notification remain unverified. No change to OS-update management or GNOME notification policy.
+
 ## v6 — Test release
 
 - Fix retention of disabled indicators by disconnecting the GNOME 51 panel menu signal tracking and stopping icon transitions during teardown.
