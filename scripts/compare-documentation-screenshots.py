@@ -12,7 +12,7 @@ if len(sys.argv) != 3:
 candidates, published = map(Path, sys.argv[1:])
 names = (
     "screenshot1.png", "screenshot2.png", "screenshot3.png",
-    "screenshot-reboot-required-indicator.png",
+    "screenshot-reboot-required-indicator.png", "screenshot-preferences.png",
 )
 changed = False
 for name in names:
