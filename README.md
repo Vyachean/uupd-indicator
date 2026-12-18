@@ -44,10 +44,35 @@ For adoption, troubleshooting, rollback and stopping tracking, see the [Extstrea
 
 ## What it shows
 
+<details>
+<summary>Top panel indicator</summary>
+
 ![Indicator in the top panel](/screenshots/screenshot1.png)
+
+</details>
+
+<details>
+<summary>Indicator details popup</summary>
+
 ![Indicator details popup](/screenshots/screenshot2.png)
-![Indicator popup in context](/screenshots/screenshot3.png)
+
+</details>
+
+<details>
+<summary>Restart required</summary>
+
 ![Restart required indicator](/screenshots/screenshot-reboot-required-indicator.png)
+
+![Restart required popup](/screenshots/screenshot3.png)
+
+</details>
+
+<details>
+<summary>Preferences</summary>
+
+![Preferences window](/screenshots/screenshot-preferences.png)
+
+</details>
 
 The default `Auto` mode hides the indicator while idle, shows a pulsing icon while uupd is running (regardless of timer configuration), shows a warning when the last run failed, and can show a restart-required icon when a staged deployment requires reboot. `Always` mode keeps a neutral idle icon visible when no higher-priority state applies. Preferences are available from the GNOME Extensions app or with:
 
