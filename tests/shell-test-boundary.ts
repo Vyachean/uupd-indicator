@@ -169,6 +169,36 @@ export async function settleShell(): Promise<void> {
   await Scripting.sleep(50);
 }
 
+/** Capture the compositor's rendered stage through GNOME Shell's screenshot service. */
+export async function captureStagePng(path: string): Promise<void> {
+  const result = await new Promise<GLib.Variant>((resolve, reject) => {
+    Gio.DBus.session.call(
+      "org.gnome.Shell", "/org/gnome/Shell",
+      "org.gnome.Shell.Screenshot", "Screenshot",
+      new GLib.Variant("(bbs)", [false, false, path]),
+      new GLib.VariantType("(bs)"), Gio.DBusCallFlags.NONE, 15000, null,
+      (connection, asyncResult) => {
+        try {
+          resolve(requireValue(connection, "Session bus unavailable").call_finish(asyncResult));
+        } catch (error) {
+          reject(error);
+        }
+      },
+    );
+  });
+  const unpacked: unknown = result.deep_unpack();
+  if (!Array.isArray(unpacked) || typeof unpacked[0] !== "boolean" || typeof unpacked[1] !== "string")
+    throw new Error("Shell screenshot service returned an invalid result");
+  const success = unpacked[0];
+  const filename = unpacked[1];
+  if (!success)
+    throw new Error(`Shell screenshot service failed for ${path} (reported ${filename})`);
+  const file = Gio.File.new_for_path(filename || path);
+  const info = file.query_info("standard::size", Gio.FileQueryInfoFlags.NONE, null);
+  if (info.get_size() < 8)
+    throw new Error(`Shell screenshot produced an empty PNG: ${filename || path}`);
+}
+
 export async function waitForIndicatorPresence(present: boolean): Promise<void> {
   smokeCheckpoint(present ? "Waiting for enabled indicator" : "Waiting for removed indicator");
   for (let attempt = 0; attempt < 100; attempt++) {
