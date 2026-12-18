@@ -103,8 +103,35 @@ jobs:
             echo "Candidate run became stale before push; current main is $fetched_sha, source is $SOURCE_SHA."
             exit 0
           fi
-          if ! git push --force-with-lease --set-upstream origin "$branch"; then
-            echo "Could not push the screenshot branch; repository bot write permissions may be disabled."
+          branch_ref="refs/heads/$branch"
+          if ! remote_line="$(git ls-remote --heads origin "$branch_ref")"; then
+            echo "Could not read the screenshot branch head; skipping publication."
+            exit 0
+          fi
+          expected_sha="${remote_line%%$'\t'*}"
+          if [[ "$remote_line" == *$'\t'* ]]; then
+            remote_ref="${remote_line#*$'\t'}"
+            if [[ "$remote_ref" != "$branch_ref" ]]; then
+              echo "Unexpected remote ref while reading screenshot branch: $remote_ref"
+              exit 0
+            fi
+          elif [[ -z "$remote_line" ]]; then
+            expected_sha=""
+          else
+            echo "Could not parse the screenshot branch head; skipping publication."
+            exit 0
+          fi
+          if ! git push "--force-with-lease=$branch_ref:$expected_sha" origin "HEAD:$branch_ref"; then
+            if ! latest_line="$(git ls-remote --heads origin "$branch_ref")"; then
+              echo "Screenshot branch push failed and its latest head could not be read; check repository bot write permissions and connectivity."
+              exit 0
+            fi
+            latest_sha="${latest_line%%$'\t'*}"
+            if [[ "$latest_sha" != "$expected_sha" ]]; then
+              echo "Screenshot branch changed during publication; explicit lease rejected the update (expected '${expected_sha:-absent}', found '${latest_sha:-absent}')."
+            else
+              echo "Could not push the screenshot branch; remote stayed at '${expected_sha:-absent}'. Check repository bot write permissions and push errors above."
+            fi
             exit 0
           fi
           open_pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --head "$branch" --json number --jq '.[0].number // empty')"
