@@ -87,13 +87,13 @@ jobs:
           for name in screenshot1.png screenshot2.png screenshot3.png screenshot-reboot-required-indicator.png screenshot-preferences.png; do
             cp "candidates/$name" "screenshots/$name"
           done
-          if git diff --quiet -- screenshots; then
+          git add screenshots/*.png
+          if git diff --cached --quiet -- screenshots; then
             echo "Candidate pixels changed only in PNG encoding; no documentation update is needed."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add screenshots/*.png
           git commit -m "docs: stage screenshot candidates" -m "Source-SHA: $SOURCE_SHA"
           git fetch origin main
           fetched_sha="$(git rev-parse origin/main)"
