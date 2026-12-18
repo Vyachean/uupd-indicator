@@ -235,6 +235,20 @@ async function captureScreenshotArea(
   }
 }
 
+/** Capture a compositor region that provides desktop context around a UI actor. */
+export async function captureRegionPng(
+  bounds: { x: number; y: number; width: number; height: number }, path: string,
+): Promise<{ width: number; height: number }> {
+  const stage = global.stage;
+  const x = Math.max(0, Math.floor(bounds.x));
+  const y = Math.max(0, Math.floor(bounds.y));
+  const width = Math.min(Math.ceil(bounds.width), stage.width - x);
+  const height = Math.min(Math.ceil(bounds.height), stage.height - y);
+  if (width < 1 || height < 1) throw new Error(`Invalid contextual screenshot bounds ${x},${y} ${width}x${height}`);
+  await captureScreenshotArea({ x, y, width, height }, path);
+  return { width, height };
+}
+
 export async function waitForIndicatorPresence(present: boolean): Promise<void> {
   smokeCheckpoint(present ? "Waiting for enabled indicator" : "Waiting for removed indicator");
   for (let attempt = 0; attempt < 100; attempt++) {

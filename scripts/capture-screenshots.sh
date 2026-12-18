@@ -41,17 +41,4 @@ for run in a b; do
 done
 python3 "$SCRIPT_DIR/validate-screenshot-runs.py" "$capture_dir/run-a" "$capture_dir/run-b" "$OUTPUT_DIR"
 
-# Generate a reviewable candidate only after the entire capture set validates.
-if [[ "${SCREENSHOT_PUBLISH_DOCS:-0}" == 1 ]]; then
-mkdir -p -- "$OUTPUT_DIR/documentation"
-for mapping in \
-  "running-indicator.png:screenshot1.png" \
-  "running-popup.png:screenshot2.png" \
-  "restart-required-popup.png:screenshot3.png" \
-  "restart-required-indicator.png:screenshot-reboot-required-indicator.png"; do
-  source_name="${mapping%%:*}"
-  target_name="${mapping#*:}"
-  cp -- "$OUTPUT_DIR/$source_name" "$OUTPUT_DIR/documentation/$target_name"
-done
-fi
 printf 'Captured and compared 7 rendered PNG files in %s\n' "$OUTPUT_DIR"

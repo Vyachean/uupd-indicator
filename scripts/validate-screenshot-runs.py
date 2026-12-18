@@ -9,6 +9,9 @@ names = (
     "running-indicator.png", "running-popup.png", "restart-required-indicator.png",
     "restart-required-popup.png", "failed-popup.png", "always-idle-indicator.png", "preferences.png",
 )
+documentation_names = (
+    "doc-indicator.png", "doc-popup.png", "doc-restart-popup.png", "doc-restart-indicator.png", "doc-preferences.png",
+)
 minimum = {
     "running-indicator.png": (20, 20),
     "restart-required-indicator.png": (20, 20),
@@ -23,7 +26,7 @@ minimum = {
 def validate(folder: Path) -> dict[str, Image.Image]:
     if not folder.is_dir():
         raise SystemExit(f"ERROR: capture run directory missing: {folder}")
-    files = sorted(path.name for path in folder.glob("*.png"))
+    files = sorted(path.name for path in folder.glob("*.png") if path.name in names)
     if files != sorted(names):
         raise SystemExit(f"ERROR: expected exact capture set in {folder}: {files}")
     result = {}
@@ -56,12 +59,40 @@ def validate(folder: Path) -> dict[str, Image.Image]:
     return result
 
 
+def validate_documentation(folder: Path) -> dict[str, Image.Image]:
+    result = {}
+    for name in documentation_names:
+        path = folder / name
+        try:
+            image = Image.open(path).convert("RGB")
+            image.load()
+            import json
+            bounds = json.loads(path.with_suffix(".json").read_text())
+        except Exception as error:
+            raise SystemExit(f"ERROR: invalid documentation capture {name}: {error}") from error
+        width, height = image.size
+        if bounds != {"width": width, "height": height}:
+            raise SystemExit(f"ERROR: documentation dimensions do not match bounds for {name}: {bounds}")
+        minimum_width, minimum_height = (400, 100) if "indicator" in name else ((400, 300) if "preferences" in name else (400, 300))
+        if width < minimum_width or height < minimum_height:
+            raise SystemExit(f"ERROR: documentation framing too small for {name}: {width}x{height}")
+        stats = ImageStat.Stat(image)
+        colors = image.getcolors(maxcolors=1_000_000)
+        if (len(colors) if colors is not None else 1_000_001) < 8 or max(stats.stddev) < 3:
+            raise SystemExit(f"ERROR: documentation capture is blank or lacks variation: {name}")
+        result[name] = image
+        print(f"Validated documentation {name}: {width}x{height}")
+    return result
+
+
 if len(sys.argv) not in (3, 4):
     raise SystemExit("Usage: validate-screenshot-runs.py RUN_A RUN_B [OUTPUT_DIR]")
 
 first, second = map(Path, sys.argv[1:3])
 images_a = validate(first)
 images_b = validate(second)
+docs_a = validate_documentation(first)
+docs_b = validate_documentation(second)
 for name in names:
     a, b = images_a[name], images_b[name]
     if a.size != b.size:
@@ -72,8 +103,29 @@ for name in names:
         raise SystemExit(f"ERROR: repeat capture differs too much for {name}: mean RGB delta {mean:.2f}")
     print(f"Repeat-run comparison {name}: mean RGB delta {mean:.2f}")
 
+for name in documentation_names:
+    a, b = docs_a[name], docs_b[name]
+    if a.size != b.size:
+        raise SystemExit(f"ERROR: documentation repeat capture dimensions differ for {name}: {a.size} vs {b.size}")
+    difference = ImageChops.difference(a, b)
+    mean = sum(ImageStat.Stat(difference).mean) / 3
+    if mean > 8.0:
+        raise SystemExit(f"ERROR: documentation repeat capture differs too much for {name}: mean RGB delta {mean:.2f}")
+    print(f"Documentation repeat-run comparison {name}: mean RGB delta {mean:.2f}")
+
 if len(sys.argv) == 4:
     output = Path(sys.argv[3])
     output.mkdir(parents=True, exist_ok=True)
     for name, image in images_b.items():
         image.save(output / name, format="PNG", optimize=True)
+    documentation = output / "documentation"
+    documentation.mkdir(parents=True, exist_ok=True)
+    mapping = {
+        "doc-indicator.png": "screenshot1.png",
+        "doc-popup.png": "screenshot2.png",
+        "doc-restart-popup.png": "screenshot3.png",
+        "doc-restart-indicator.png": "screenshot-reboot-required-indicator.png",
+        "doc-preferences.png": "screenshot-preferences.png",
+    }
+    for source, target in mapping.items():
+        docs_b[source].save(documentation / target, format="PNG", optimize=True)

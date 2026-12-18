@@ -6,7 +6,7 @@ import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as Scripting from "resource:///org/gnome/shell/ui/scripting.js";
 import { assert, requireValue } from "./assert.js";
 import {
-  activateMenuAction, captureActorPng, captureWindowPng, currentExtension, currentIndicator,
+  activateMenuAction, captureActorPng, captureRegionPng, captureWindowPng, currentExtension, currentIndicator,
   disableExtension, getRow, indicatorActor, markSmokeCompleted, smokeCheckpoint, UUID, waitForIndicatorPresence,
 } from "./shell-test-boundary.js";
 import type { CaptureActor } from "./shell-test-boundary.js";
@@ -111,6 +111,19 @@ async function shot(name: string, actor: CaptureActor, minimum: { width: number;
   smokeCheckpoint(`Captured ${name} (${actual.width}x${actual.height})`);
 }
 
+async function contextualShot(name: string, bounds: { x: number; y: number; width: number; height: number }) {
+  await Scripting.sleep(100);
+  const actual = await captureRegionPng(bounds, out(name));
+  GLib.file_set_contents(out(name.replace(/\.png$/, ".json")), JSON.stringify(actual));
+  smokeCheckpoint(`Captured ${name} (${actual.width}x${actual.height})`);
+}
+
+function actorBounds(actor: CaptureActor) {
+  const [x, y] = actor.get_transformed_position();
+  const [width, height] = actor.get_transformed_size();
+  return { x, y, width, height };
+}
+
 export async function run() {
   smokeCheckpoint("Starting rendered screenshot capture");
   await waitForIndicatorPresence(true);
@@ -128,18 +141,33 @@ export async function run() {
   snapshot("active", "clean");
   const indicator = assertScenario("running");
   await shot("running-indicator.png", indicatorActor(indicator), { width: 20, height: 20 });
+  // Show the complete panel and a restrained desktop strip below it.
+  await contextualShot("doc-indicator.png", { x: 0, y: 0, width: global.stage.width, height: Math.min(150, global.stage.height) });
   indicator.menu.open();
   assertScenario("running", true);
   const popupActor = indicator.menu.actor;
   await shot("running-popup.png", popupActor, { width: 200, height: 120 });
+  const runningPopup = actorBounds(popupActor);
+  const popupContextWidth = Math.min(global.stage.width, runningPopup.width + 240);
+  await contextualShot("doc-popup.png", {
+    x: Math.max(0, Math.min(global.stage.width - popupContextWidth, runningPopup.x + runningPopup.width / 2 - popupContextWidth / 2)),
+    y: 0, width: popupContextWidth, height: Math.min(global.stage.height, runningPopup.y + runningPopup.height + 100),
+  });
   indicator.menu.close();
 
   snapshot("inactive", "reboot-required");
   assertScenario("restart");
   await shot("restart-required-indicator.png", indicatorActor(indicator), { width: 20, height: 20 });
+  await contextualShot("doc-restart-indicator.png", { x: 0, y: 0, width: global.stage.width, height: Math.min(150, global.stage.height) });
   indicator.menu.open();
   assertScenario("restart", true);
   await shot("restart-required-popup.png", popupActor, { width: 200, height: 120 });
+  const restartPopup = actorBounds(popupActor);
+  const restartContextWidth = Math.min(global.stage.width, restartPopup.width + 240);
+  await contextualShot("doc-restart-popup.png", {
+    x: Math.max(0, Math.min(global.stage.width - restartContextWidth, restartPopup.x + restartPopup.width / 2 - restartContextWidth / 2)),
+    y: 0, width: restartContextWidth, height: Math.min(global.stage.height, restartPopup.y + restartPopup.height + 100),
+  });
   indicator.menu.close();
 
   snapshot("failed", "clean");
@@ -169,6 +197,15 @@ export async function run() {
   assert(prefSize.width >= 400 && prefSize.height >= 300, `Preferences window bounds too small: ${prefSize.width}x${prefSize.height}`);
   GLib.file_set_contents(out("preferences.json"), JSON.stringify(prefSize));
   smokeCheckpoint(`Captured preferences.png (${prefSize.width}x${prefSize.height})`);
+  const margin = 48;
+  const frame = preferences.get_frame_rect();
+  const docX = Math.max(0, frame.x - margin);
+  const docY = Math.max(0, frame.y - margin);
+  await contextualShot("doc-preferences.png", {
+    x: docX, y: docY,
+    width: Math.min(global.stage.width - docX, frame.width + margin * 2),
+    height: Math.min(global.stage.height - docY, frame.height + margin * 2),
+  });
   preferences.delete(global.get_current_time());
   disableExtension();
   await waitForIndicatorPresence(false);
