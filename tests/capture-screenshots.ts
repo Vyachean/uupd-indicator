@@ -123,6 +123,10 @@ async function shot(name: string, actor: CaptureActor, minimum: { width: number;
 }
 
 async function contextualShot(name: string, bounds: { x: number; y: number; width: number; height: number }) {
+  // Freeze GNOME's live panel clock in this capture fixture so documentation
+  // pixels stay stable across runs without changing the desktop or extension.
+  const clock = requireValue(Main.panel.statusArea.dateMenu?._clockDisplay, "Panel clock unavailable");
+  clock.set_text("10:00");
   await settleCleanDesktop();
   await Scripting.sleep(100);
   const actual = await captureRegionPng(bounds, out(name));
@@ -176,7 +180,7 @@ export async function run() {
   await shot("restart-required-popup.png", popupActor, { width: 200, height: 120 });
   const restartPopup = actorBounds(popupActor);
   // Give the panel clock extra room on the left of this right-aligned popup.
-  const restartContextWidth = Math.min(global.stage.width, restartPopup.width + 280);
+  const restartContextWidth = Math.min(global.stage.width, restartPopup.width + 360);
   await contextualShot("doc-restart-popup.png", {
     x: Math.max(0, Math.min(global.stage.width - restartContextWidth, restartPopup.x + restartPopup.width / 2 - restartContextWidth / 2)),
     y: 0, width: restartContextWidth, height: Math.min(global.stage.height, restartPopup.y + restartPopup.height + 100),
