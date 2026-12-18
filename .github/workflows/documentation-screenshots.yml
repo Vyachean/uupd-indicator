@@ -1,0 +1,70 @@
+name: Publish documentation screenshot updates
+
+on:
+  workflow_run:
+    workflows: [GNOME 51 hosted smoke probe]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: read
+
+concurrency:
+  group: documentation-screenshots
+  cancel-in-progress: false
+
+jobs:
+  propose-updates:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check out trusted main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+
+      - name: Download validated candidates from trusted main run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" --name documentation-screenshot-candidates --dir candidates
+
+      - name: Open or update documentation pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          branch=automation/documentation-screenshots
+          git fetch origin "$branch" || true
+          if git show-ref --verify --quiet "refs/remotes/origin/$branch"; then
+            git checkout -B "$branch" "origin/$branch"
+          else
+            git checkout -b "$branch" origin/main
+          fi
+          mkdir -p screenshots
+          for name in screenshot1.png screenshot2.png screenshot3.png screenshot-reboot-required-indicator.png; do
+            test -s "candidates/$name"
+            cp "candidates/$name" "screenshots/$name"
+          done
+          if git diff --quiet -- screenshots; then
+            echo "Documentation screenshots already match the validated capture."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add screenshots/*.png
+          git commit -m "docs: refresh demonstration screenshots"
+          git push --set-upstream origin "$branch"
+          if gh pr view "$branch" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh pr edit "$branch" --repo "$GITHUB_REPOSITORY" \
+              --title "docs: refresh demonstration screenshots" \
+              --body "Updates README demonstration images from a successful trusted GNOME 51 capture run. The capture validates the exact expected PNG set and compares two independent runs before proposing these files."
+          else
+            gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
+              --title "docs: refresh demonstration screenshots" \
+              --body "Updates README demonstration images from a successful trusted GNOME 51 capture run. The capture validates the exact expected PNG set and compares two independent runs before proposing these files."
+          fi

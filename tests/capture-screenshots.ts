@@ -1,40 +1,75 @@
-import { assert, requireValue } from "./assert.js";
-import { activateMenuAction, captureStagePng, currentExtension, currentIndicator, disableExtension, settleShell, smokeCheckpoint, UUID, waitForIndicatorPresence } from "./shell-test-boundary.js";
+import Clutter from "gi://Clutter";
 import GLib from "gi://GLib";
 import * as Scripting from "resource:///org/gnome/shell/ui/scripting.js";
+import { assert, requireValue } from "./assert.js";
+import {
+  activateMenuAction, captureActorPng, captureWindowPng, currentExtension, currentIndicator,
+  disableExtension, getRow, smokeCheckpoint, UUID, waitForIndicatorPresence,
+} from "./shell-test-boundary.js";
 
 const title = "Uupd Activity Indicator";
 const output = requireValue(GLib.getenv("SCREENSHOT_CAPTURE_DIR"), "SCREENSHOT_CAPTURE_DIR is required");
 const out = (name: string) => GLib.build_filenamev([output, name]);
+type Mode = "running" | "restart" | "failed" | "idle";
 
 function snapshot(serviceActiveState: string, deployment: "clean" | "reboot-required") {
   const extension = requireValue(currentExtension(), "Extension unavailable");
   const state = requireValue(extension._state, "State store unavailable");
   state.setSystemdState({
     timerActiveState: "active", timerUnitFileState: "enabled", serviceActiveState,
+    serviceSubState: serviceActiveState === "active" ? "running" : serviceActiveState,
+    serviceResult: serviceActiveState === "failed" ? "exit-code" : "success",
+    serviceExecMainStatus: serviceActiveState === "failed" ? 1 : 0,
+    serviceInactiveExitTimestampMonotonic: serviceActiveState === "active" ? GLib.get_monotonic_time() - 600000000 : null,
+    serviceInactiveEnterTimestamp: serviceActiveState === "failed" ? 1766000000000000 : null,
   });
   state.updateDeploymentStatus({
-    status: deployment, source: deployment === "clean" ? null : "rpm-ostree", checkedAt: 1,
+    status: deployment, source: deployment === "clean" ? null : "rpm-ostree", checkedAt: 1766000000,
     ...(deployment === "reboot-required" ? { details: { currentVersion: "45.1", pendingVersion: "45.2", pendingId: "demo" } } : {}),
   });
 }
 
-function assertScenario(indicator: NonNullable<ReturnType<typeof currentIndicator>>, service: string, deployment: "clean" | "reboot-required") {
-  const extension = requireValue(currentExtension(), "Extension unavailable");
-  const state = requireValue(extension._state, "State store unavailable");
-  assert(state.getState().serviceActiveState === service, `Expected service state ${service}`);
-  assert(state.getState().deploymentStatus === deployment, `Expected deployment state ${deployment}`);
-  if (indicator.menu.isOpen) {
-    const visibleRows = Object.values(indicator._rows).filter(row => row?.item.visible);
-    assert(visibleRows.length > 0, "Expected visible popup state rows");
-    assert(visibleRows.some(row => row?.label.text.length > 0), "Expected popup labels");
+const expectedRows: Record<Mode, string[]> = {
+  running: ["status", "elapsed", "automaticUpdates"],
+  restart: ["status", "source", "lastChecked", "currentVersion", "pendingVersion"],
+  failed: ["state", "serviceResult", "exitStatus", "lastRun"],
+  idle: ["status", "automaticUpdates"],
+};
+const expectedIcons: Record<Mode, string> = {
+  running: "folder-download-symbolic", restart: "system-reboot-symbolic",
+  failed: "dialog-warning-symbolic", idle: "view-refresh-symbolic",
+};
+
+function assertScenario(mode: Mode, popup = false) {
+  const indicator = requireValue(currentIndicator(), "Indicator unavailable");
+  const state = requireValue(currentExtension()?._state, "State store unavailable").getState();
+  const visibleRows = Object.entries(indicator._rows)
+    .filter(([, row]) => row?.item.visible).map(([name]) => name).sort();
+  assert(indicator._icon.icon_name === expectedIcons[mode], `Expected ${mode} icon ${expectedIcons[mode]}, got ${indicator._icon.icon_name}`);
+  assert(indicator.visible, `Expected ${mode} indicator to be visible`);
+  if (mode === "running") assert(state.serviceActiveState === "active", "Expected active service state");
+  if (mode === "restart") assert(state.deploymentStatus === "reboot-required", "Expected restart-required deployment");
+  if (mode === "failed") assert(state.serviceActiveState === "failed", "Expected failed service state");
+  if (popup) {
+    assert(indicator.menu.isOpen, "Expected popup menu to be open");
+    assert(JSON.stringify(visibleRows) === JSON.stringify([...expectedRows[mode]].sort()),
+      `Unexpected ${mode} popup rows: ${visibleRows.join(", ")}`);
+    for (const name of expectedRows[mode]) {
+      const row = getRow(indicator, name);
+      assert(row.label.text.length > 0, `Expected a label for popup row ${name}`);
+      if (name !== "lastRun") assert(row.value.text.length > 0, `Expected a value for popup row ${name}`);
+    }
   }
+  return indicator;
 }
 
-async function shot(name: string) {
-  await settleShell();
-  await captureStagePng(out(name));
-  smokeCheckpoint(`Captured ${name}`);
+async function shot(name: string, actor: Clutter.Actor, minimum: { width: number; height: number }) {
+  await Scripting.sleep(100);
+  const actual = await captureActorPng(actor, out(name));
+  assert(actual.width >= minimum.width && actual.height >= minimum.height,
+    `${name} bounds too small: ${actual.width}x${actual.height}`);
+  GLib.file_set_contents(out(name.replace(/\.png$/, ".json")), JSON.stringify(actual));
+  smokeCheckpoint(`Captured ${name} (${actual.width}x${actual.height})`);
 }
 
 export async function run() {
@@ -45,42 +80,48 @@ export async function run() {
   settings.set_boolean("notify-events", false);
   settings.set_boolean("show-reboot-required", true);
   settings.set_string("visibility-mode", "auto");
+
   snapshot("active", "clean");
-  assertScenario(requireValue(currentIndicator(), "Indicator unavailable"), "active", "clean");
-  await shot("running-indicator.png");
-  const indicator = requireValue(currentIndicator(), "Indicator unavailable");
+  const indicator = assertScenario("running");
+  await shot("running-indicator.png", indicator as unknown as Clutter.Actor, { width: 20, height: 20 });
   indicator.menu.open();
-  assertScenario(indicator, "active", "clean");
-  await shot("running-popup.png");
+  assertScenario("running", true);
+  const popupActor = (indicator.menu as unknown as { actor: Clutter.Actor }).actor;
+  await shot("running-popup.png", popupActor, { width: 200, height: 120 });
   indicator.menu.close();
 
   snapshot("inactive", "reboot-required");
-  assertScenario(indicator, "inactive", "reboot-required");
-  await shot("restart-required-indicator.png");
+  assertScenario("restart");
+  await shot("restart-required-indicator.png", indicator as unknown as Clutter.Actor, { width: 20, height: 20 });
   indicator.menu.open();
-  assertScenario(indicator, "inactive", "reboot-required");
-  await shot("restart-required-popup.png");
+  assertScenario("restart", true);
+  await shot("restart-required-popup.png", popupActor, { width: 200, height: 120 });
   indicator.menu.close();
 
   snapshot("failed", "clean");
   indicator.menu.open();
-  assertScenario(indicator, "failed", "clean");
-  await shot("failed-popup.png");
+  assertScenario("failed", true);
+  await shot("failed-popup.png", popupActor, { width: 200, height: 120 });
   indicator.menu.close();
 
   settings.set_string("visibility-mode", "always");
   snapshot("inactive", "clean");
-  await shot("always-idle-indicator.png");
+  assertScenario("idle");
+  await shot("always-idle-indicator.png", indicator as unknown as Clutter.Actor, { width: 20, height: 20 });
+
   activateMenuAction(indicator._preferencesItem);
-  let prefs = null;
+  let window = null;
   for (let i = 0; i < 60; i++) {
     await Scripting.sleep(100);
-    prefs = global.get_window_actors().map(actor => actor.meta_window).find(window => window?.get_title() === title) ?? null;
-    if (prefs) break;
+    window = global.get_window_actors().map(actor => actor.meta_window).find(candidate => candidate?.get_title() === title) ?? null;
+    if (window) break;
   }
-  const preferences = requireValue(prefs, "Preferences window did not map; cannot capture preferences");
+  const preferences = requireValue(window, "Preferences window did not map; cannot capture preferences");
   await Scripting.sleep(500);
-  await shot("preferences.png");
+  const prefSize = await captureWindowPng(preferences, out("preferences.png"));
+  assert(prefSize.width >= 400 && prefSize.height >= 300, `Preferences window bounds too small: ${prefSize.width}x${prefSize.height}`);
+  GLib.file_set_contents(out("preferences.json"), JSON.stringify(prefSize));
+  smokeCheckpoint(`Captured preferences.png (${prefSize.width}x${prefSize.height})`);
   preferences.delete(global.get_current_time());
   disableExtension();
   await waitForIndicatorPresence(false);

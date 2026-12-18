@@ -106,6 +106,19 @@ export DBUS_SYSTEM_BUS_ADDRESS="$(head -n 1 "$system_bus_address_file")"
 
 print_runtime_diagnostics
 
+if [[ "$TEST_SCRIPT" == *capture-screenshots.js ]]; then
+  # Pin appearance and time only for screenshot scenarios. Settings live in
+  # this run's isolated XDG_CONFIG_HOME.
+  export TZ=UTC
+  export GDK_SCALE=1 GDK_DPI_SCALE=1
+  gsettings set org.gnome.desktop.interface gtk-theme 'Adwaita'
+  gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark'
+  gsettings set org.gnome.desktop.interface enable-animations false
+  gsettings set org.gnome.desktop.interface text-scaling-factor 1.0
+  gsettings set org.gnome.desktop.background color-shading-type 'solid'
+  gsettings set org.gnome.desktop.background primary-color '#202124'
+fi
+
 command=(
   gnome-shell-test-tool
   --headless

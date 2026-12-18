@@ -1,6 +1,7 @@
 import Clutter from "gi://Clutter";
 import Gio from "gi://Gio";
 import GLib from "gi://GLib";
+import Meta from "gi://Meta";
 import St from "gi://St";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as Scripting from "resource:///org/gnome/shell/ui/scripting.js";
@@ -197,6 +198,49 @@ export async function captureStagePng(path: string): Promise<void> {
   const info = file.query_info("standard::size", Gio.FileQueryInfoFlags.NONE, null);
   if (info.get_size() < 8)
     throw new Error(`Shell screenshot produced an empty PNG: ${filename || path}`);
+}
+
+/** Capture a UI actor's on-screen bounds through the Shell screenshot service. */
+export async function captureActorPng(actor: Clutter.Actor, path: string): Promise<{ width: number; height: number }> {
+  const [x, y] = actor.get_transformed_position();
+  const [width, height] = actor.get_transformed_size();
+  const bounds = {
+    x: Math.floor(x), y: Math.floor(y),
+    width: Math.ceil(width), height: Math.ceil(height),
+  };
+  if (bounds.width < 1 || bounds.height < 1)
+    throw new Error(`Cannot capture unmapped or zero-sized actor: ${bounds.width}x${bounds.height}`);
+  await captureScreenshotArea(bounds, path);
+  return { width: bounds.width, height: bounds.height };
+}
+
+export async function captureWindowPng(window: Meta.Window, path: string): Promise<{ width: number; height: number }> {
+  const rect = window.get_frame_rect();
+  const bounds = { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+  if (bounds.width < 1 || bounds.height < 1)
+    throw new Error(`Cannot capture unmapped or zero-sized window: ${bounds.width}x${bounds.height}`);
+  await captureScreenshotArea(bounds, path);
+  return { width: bounds.width, height: bounds.height };
+}
+
+async function captureScreenshotArea(
+  bounds: { x: number; y: number; width: number; height: number }, path: string,
+): Promise<void> {
+  const result = await new Promise<GLib.Variant>((resolve, reject) => {
+    Gio.DBus.session.call(
+      "org.gnome.Shell", "/org/gnome/Shell",
+      "org.gnome.Shell.Screenshot", "ScreenshotArea",
+      new GLib.Variant("(iiiibs)", [bounds.x, bounds.y, bounds.width, bounds.height, false, path]),
+      new GLib.VariantType("(bs)"), Gio.DBusCallFlags.NONE, 15000, null,
+      (connection, asyncResult) => {
+        try { resolve(requireValue(connection, "Session bus unavailable").call_finish(asyncResult)); }
+        catch (error) { reject(error); }
+      },
+    );
+  });
+  const unpacked: unknown = result.deep_unpack();
+  if (!Array.isArray(unpacked) || unpacked[0] !== true)
+    throw new Error(`Shell ScreenshotArea failed for ${path}: ${String(Array.isArray(unpacked) ? unpacked[1] : unpacked)}`);
 }
 
 export async function waitForIndicatorPresence(present: boolean): Promise<void> {
