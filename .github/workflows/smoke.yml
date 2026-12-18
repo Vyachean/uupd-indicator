@@ -39,6 +39,7 @@ jobs:
             grep \
             nodejs \
             npm \
+            python3-pillow \
             python3 \
             tar
 
@@ -73,6 +74,44 @@ jobs:
           SMOKE_ARCHIVE="$PWD/build-artifacts/uupd-indicator@vyachean.github.io.shell-extension.zip" \
             SMOKE_TEST_SCRIPT=test-artifacts/tests/lifecycle-smoke.js \
             ./scripts/run-smoke-test.sh
+
+      - name: Attempt deterministic documentation capture
+        id: screenshots
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          if [[ "$GITHUB_EVENT_NAME" != pull_request && "$GITHUB_REF" == refs/heads/main ]]; then
+            SCREENSHOT_REUSE_PACKAGE=1 SCREENSHOT_PUBLISH_DOCS=1 SCREENSHOT_OUTPUT_DIR="$PWD/screenshot-artifacts" \
+              bash ./scripts/capture-screenshots.sh 2>&1 | tee screenshot-capture.log
+          else
+            SCREENSHOT_REUSE_PACKAGE=1 SCREENSHOT_OUTPUT_DIR="$PWD/screenshot-artifacts" \
+              bash ./scripts/capture-screenshots.sh 2>&1 | tee screenshot-capture.log
+          fi
+
+      - name: Preserve capture diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gnome51-rendered-screenshots
+          path: |
+            screenshot-capture.log
+            screenshot-artifacts/*.png
+            screenshot-artifacts/documentation/*.png
+            screenshot-artifacts/diagnostics/**
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Preserve trusted documentation candidates
+        if: >-
+          github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+          steps.screenshots.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: documentation-screenshot-candidates
+          path: screenshot-artifacts/documentation/*.png
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Explain hosted container coverage
         if: always()

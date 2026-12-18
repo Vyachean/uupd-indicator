@@ -1,7 +1,9 @@
 import Clutter from "gi://Clutter";
 import Gio from "gi://Gio";
 import GLib from "gi://GLib";
+import Meta from "gi://Meta";
 import St from "gi://St";
+import Shell from "gi://Shell";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as Scripting from "resource:///org/gnome/shell/ui/scripting.js";
 import type { IndicatorStateStore } from "../src/lib/state.js";
@@ -16,7 +18,7 @@ type Row = { item: { visible: boolean }; label: { text: string }; value: { text:
 type Rows = Record<string, Row | undefined>;
 export interface TestIndicator {
   visible: boolean;
-  menu: { open(): void; close(): void; isOpen: boolean };
+  menu: { open(): void; close(): void; isOpen: boolean; actor: Clutter.Actor };
   _icon: St.Icon;
   _rows: Rows;
   _preferencesItem: Action;
@@ -77,7 +79,7 @@ function rows(value: unknown): value is Rows {
 }
 function menu(value: unknown): value is TestIndicator["menu"] {
   return record(value) && typeof value.open === "function" && typeof value.close === "function"
-    && typeof value.isOpen === "boolean";
+    && typeof value.isOpen === "boolean" && value.actor instanceof Clutter.Actor;
 }
 function indicator(value: unknown): value is TestIndicator {
   return record(value) && typeof value.visible === "boolean" && menu(value.menu)
@@ -167,6 +169,70 @@ export function smokeCheckpoint(message: string): void {
 // dispatch state changes without requiring the compositor to reach leisure.
 export async function settleShell(): Promise<void> {
   await Scripting.sleep(50);
+}
+
+/** Return the Shell actor behind the validated extension indicator. */
+export interface CaptureActor {
+  get_transformed_position(): [number, number];
+  get_transformed_size(): [number, number];
+}
+
+export function indicatorActor(value: TestIndicator): CaptureActor {
+  const candidate: unknown = value;
+  if (!(candidate instanceof Clutter.Actor))
+    throw new Error("Indicator is not a Shell actor");
+  return {
+    get_transformed_position: () => {
+      const position = candidate.get_transformed_position();
+      return [position[0], position[1]];
+    },
+    get_transformed_size: () => {
+      const size = candidate.get_transformed_size();
+      return [size[0], size[1]];
+    },
+  };
+}
+
+/** Capture the compositor's rendered actor bounds through Shell's in-process GI API. */
+export async function captureActorPng(actor: CaptureActor, path: string): Promise<{ width: number; height: number }> {
+  const [x, y] = actor.get_transformed_position();
+  const [width, height] = actor.get_transformed_size();
+  const bounds = {
+    x: Math.floor(x), y: Math.floor(y),
+    width: Math.ceil(width), height: Math.ceil(height),
+  };
+  if (bounds.width < 1 || bounds.height < 1)
+    throw new Error(`Cannot capture unmapped or zero-sized actor: ${bounds.width}x${bounds.height}`);
+  await captureScreenshotArea(bounds, path);
+  return { width: bounds.width, height: bounds.height };
+}
+
+export async function captureWindowPng(window: Meta.Window, path: string): Promise<{ width: number; height: number }> {
+  const rect = window.get_frame_rect();
+  const bounds = { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+  if (bounds.width < 1 || bounds.height < 1)
+    throw new Error(`Cannot capture unmapped or zero-sized window: ${bounds.width}x${bounds.height}`);
+  await captureScreenshotArea(bounds, path);
+  return { width: bounds.width, height: bounds.height };
+}
+
+async function captureScreenshotArea(
+  bounds: { x: number; y: number; width: number; height: number }, path: string,
+): Promise<void> {
+  const file = Gio.File.new_for_path(path);
+  const stream = file.replace(null, false, Gio.FileCreateFlags.REPLACE_DESTINATION, null);
+  const screenshot = Shell.Screenshot.new();
+  try {
+    await screenshot.screenshot_area(bounds.x, bounds.y, bounds.width, bounds.height, stream);
+    if (!stream.close(null))
+      throw new Error(`Could not close screenshot output stream for ${path}`);
+    const info = file.query_info("standard::size", Gio.FileQueryInfoFlags.NONE, null);
+    if (info.get_size() < 8)
+      throw new Error(`Shell produced an empty PNG: ${path}`);
+  } catch (error) {
+    stream.close(null);
+    throw new Error(`Shell screenshot_area failed for ${path}: ${String(error)}`, { cause: error });
+  }
 }
 
 export async function waitForIndicatorPresence(present: boolean): Promise<void> {

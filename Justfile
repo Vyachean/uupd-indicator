@@ -11,6 +11,9 @@ build:
 package:
   bash ./scripts/package-extension.sh
 
+screenshots:
+  bash ./scripts/capture-screenshots.sh
+
 typecheck:
   npm run typecheck
 

@@ -106,6 +106,16 @@ export DBUS_SYSTEM_BUS_ADDRESS="$(head -n 1 "$system_bus_address_file")"
 
 print_runtime_diagnostics
 
+if [[ "$TEST_SCRIPT" == *capture-screenshots.js ]]; then
+  # Keep appearance setup, readback, and capture in the same session bus so
+  # dconf's persisted values are the ones seen by the rendered session.
+  export TZ=UTC
+  export GDK_SCALE=1 GDK_DPI_SCALE=1
+  capture_session=true
+else
+  capture_session=false
+fi
+
 command=(
   gnome-shell-test-tool
   --headless
@@ -113,7 +123,13 @@ command=(
   "$TEST_SCRIPT"
 )
 
-if timeout --kill-after=10s 120s dbus-run-session -- "${command[@]}"; then
+if [[ "$capture_session" == true ]]; then
+  session_command=(bash "$SCRIPT_DIR/run-capture-session.sh" "${command[@]}")
+else
+  session_command=("${command[@]}")
+fi
+
+if timeout --kill-after=10s 120s dbus-run-session -- "${session_command[@]}"; then
   :
 else
   status=$?

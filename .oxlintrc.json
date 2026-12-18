@@ -39,6 +39,7 @@
         "src/lib/deploymentStatusProvider.ts",
         "tests/shell-test-boundary.ts",
         "tests/smoke-extension.ts",
+        "tests/capture-screenshots.ts",
         "tests/prefs-smoke.ts",
         "tests/lifecycle-smoke.ts"
       ],
@@ -49,7 +50,7 @@
     // These tests intentionally serialize Shell state changes, polling and
     // enable/disable cycles; running the awaits concurrently invalidates them.
     {
-      "files": ["tests/smoke-extension.ts", "tests/prefs-smoke.ts", "tests/lifecycle-smoke.ts", "tests/shell-test-boundary.ts"],
+      "files": ["tests/smoke-extension.ts", "tests/prefs-smoke.ts", "tests/lifecycle-smoke.ts", "tests/shell-test-boundary.ts", "tests/capture-screenshots.ts"],
       "rules": {
         "eslint/no-await-in-loop": "off"
       }
