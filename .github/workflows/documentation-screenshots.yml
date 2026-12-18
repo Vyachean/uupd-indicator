@@ -17,17 +17,12 @@ jobs:
   propose-updates:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
-      (github.event.workflow_run.event == 'push' ||
-       github.event.workflow_run.event == 'workflow_dispatch') &&
+      github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
-    # workflow_dispatch is the only GITHUB_TOKEN-triggered event that starts
-    # the required CI run on the bot-updated PR head.
     permissions:
-      actions: write
       contents: write
-      pull-requests: write
     steps:
       - name: Check out trusted main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -59,14 +54,14 @@ jobs:
         if: steps.candidates.outputs.available == 'true'
         run: sudo apt-get update && sudo apt-get install -y python3-pil
 
-      - name: Open or update documentation pull request
+      - name: Stage validated screenshot candidates
         if: steps.candidates.outputs.available == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
-          branch=automation/documentation-screenshots
+          branch=automation/documentation-screenshots-candidates
           mkdir -p screenshots
           for name in screenshot1.png screenshot2.png screenshot3.png screenshot-reboot-required-indicator.png; do
             test -s "candidates/$name"
@@ -98,7 +93,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add screenshots/*.png
-          git commit -m "docs: refresh demonstration screenshots"
+          git commit -m "docs: stage screenshot candidates" -m "Source-SHA: $SOURCE_SHA"
           git fetch origin main
           fetched_sha="$(git rev-parse origin/main)"
           if [[ "$SOURCE_SHA" != "$fetched_sha" ]]; then
@@ -136,33 +131,4 @@ jobs:
             fi
             exit 0
           fi
-          open_pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --head "$branch" --json number --jq '.[0].number // empty')"
-          if [[ -n "$open_pr" ]]; then
-            gh pr edit "$open_pr" --repo "$GITHUB_REPOSITORY" \
-              --title "docs: refresh demonstration screenshots" \
-              --body "Updates README demonstration images from a successful trusted GNOME 51 capture run. The capture validates the exact expected PNG set and compares two independent runs before proposing these files." \
-              || echo "Could not update screenshot PR; repository bot PR permissions may be disabled."
-          else
-            gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
-              --title "docs: refresh demonstration screenshots" \
-              --body "Updates README demonstration images from a successful trusted GNOME 51 capture run. The capture validates the exact expected PNG set and compares two independent runs before proposing these files." \
-              || echo "Could not create screenshot PR; repository bot PR permissions may be disabled."
-          fi
-
-          # Push-triggered PR checks can require maintainer approval when the
-          # repository restricts Actions runs from bot-authored branches. Start
-          # the same required CI workflow explicitly on the exact published SHA.
-          # This is intentionally best effort: screenshot publication remains
-          # successful even if dispatch is unavailable to the repository token.
-          published_sha="$(git rev-parse HEAD)"
-          if [[ "$(git ls-remote origin "$branch_ref" | awk 'NR == 1 { print $1 }')" != "$published_sha" ]]; then
-            echo "Screenshot branch moved after publication; skipping CI dispatch."
-            exit 0
-          fi
-          if gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/dispatches" \
-            --field "ref=$branch" \
-            --field "inputs[expected_sha]=$published_sha"; then
-            echo "Dispatched required CI for screenshot PR head $published_sha."
-          else
-            echo "Could not dispatch required CI for screenshot PR head $published_sha; publication remains nonblocking."
-          fi
+          echo "Validated candidates staged at $branch for source SHA $SOURCE_SHA. Manager publication is documented in docs/documentation-screenshots.md."
