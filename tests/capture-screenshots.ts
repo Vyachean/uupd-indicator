@@ -1,11 +1,13 @@
-import Clutter from "gi://Clutter";
 import GLib from "gi://GLib";
+import Gio from "gi://Gio";
+import St from "gi://St";
 import * as Scripting from "resource:///org/gnome/shell/ui/scripting.js";
 import { assert, requireValue } from "./assert.js";
 import {
   activateMenuAction, captureActorPng, captureWindowPng, currentExtension, currentIndicator,
-  disableExtension, getRow, smokeCheckpoint, UUID, waitForIndicatorPresence,
+  disableExtension, getRow, indicatorActor, smokeCheckpoint, UUID, waitForIndicatorPresence,
 } from "./shell-test-boundary.js";
+import type { CaptureActor } from "./shell-test-boundary.js";
 
 const title = "Uupd Activity Indicator";
 const output = requireValue(GLib.getenv("SCREENSHOT_CAPTURE_DIR"), "SCREENSHOT_CAPTURE_DIR is required");
@@ -44,7 +46,7 @@ function assertScenario(mode: Mode, popup = false) {
   const indicator = requireValue(currentIndicator(), "Indicator unavailable");
   const state = requireValue(currentExtension()?._state, "State store unavailable").getState();
   const visibleRows = Object.entries(indicator._rows)
-    .filter(([, row]) => row?.item.visible).map(([name]) => name).sort();
+    .filter(([, row]) => row?.item.visible).map(([name]) => name).toSorted();
   assert(indicator._icon.icon_name === expectedIcons[mode], `Expected ${mode} icon ${expectedIcons[mode]}, got ${indicator._icon.icon_name}`);
   assert(indicator.visible, `Expected ${mode} indicator to be visible`);
   if (mode === "running") assert(state.serviceActiveState === "active", "Expected active service state");
@@ -52,7 +54,7 @@ function assertScenario(mode: Mode, popup = false) {
   if (mode === "failed") assert(state.serviceActiveState === "failed", "Expected failed service state");
   if (popup) {
     assert(indicator.menu.isOpen, "Expected popup menu to be open");
-    assert(JSON.stringify(visibleRows) === JSON.stringify([...expectedRows[mode]].sort()),
+    assert(JSON.stringify(visibleRows) === JSON.stringify(expectedRows[mode].toSorted()),
       `Unexpected ${mode} popup rows: ${visibleRows.join(", ")}`);
     for (const name of expectedRows[mode]) {
       const row = getRow(indicator, name);
@@ -63,7 +65,7 @@ function assertScenario(mode: Mode, popup = false) {
   return indicator;
 }
 
-async function shot(name: string, actor: Clutter.Actor, minimum: { width: number; height: number }) {
+async function shot(name: string, actor: CaptureActor, minimum: { width: number; height: number }) {
   await Scripting.sleep(100);
   const actual = await captureActorPng(actor, out(name));
   assert(actual.width >= minimum.width && actual.height >= minimum.height,
@@ -77,22 +79,27 @@ export async function run() {
   await waitForIndicatorPresence(true);
   const extension = requireValue(currentExtension(), "Extension unavailable");
   const settings = requireValue(extension._settings, "Settings unavailable");
+  // gnome-shell-test-tool enables animations regardless of the desktop setting.
+  // Request disabled animations and record the effective Shell value. The repeat
+  // run's decoded-pixel comparison rejects captures that remain visibly unstable.
+  Gio.Settings.new("org.gnome.desktop.interface").set_boolean("enable-animations", false);
+  smokeCheckpoint(`Requested animations off; Shell reports ${St.Settings.get().enable_animations ? "on" : "off"}`);
   settings.set_boolean("notify-events", false);
   settings.set_boolean("show-reboot-required", true);
   settings.set_string("visibility-mode", "auto");
 
   snapshot("active", "clean");
   const indicator = assertScenario("running");
-  await shot("running-indicator.png", indicator as unknown as Clutter.Actor, { width: 20, height: 20 });
+  await shot("running-indicator.png", indicatorActor(indicator), { width: 20, height: 20 });
   indicator.menu.open();
   assertScenario("running", true);
-  const popupActor = (indicator.menu as unknown as { actor: Clutter.Actor }).actor;
+  const popupActor = indicator.menu.actor;
   await shot("running-popup.png", popupActor, { width: 200, height: 120 });
   indicator.menu.close();
 
   snapshot("inactive", "reboot-required");
   assertScenario("restart");
-  await shot("restart-required-indicator.png", indicator as unknown as Clutter.Actor, { width: 20, height: 20 });
+  await shot("restart-required-indicator.png", indicatorActor(indicator), { width: 20, height: 20 });
   indicator.menu.open();
   assertScenario("restart", true);
   await shot("restart-required-popup.png", popupActor, { width: 200, height: 120 });
@@ -107,7 +114,7 @@ export async function run() {
   settings.set_string("visibility-mode", "always");
   snapshot("inactive", "clean");
   assertScenario("idle");
-  await shot("always-idle-indicator.png", indicator as unknown as Clutter.Actor, { width: 20, height: 20 });
+  await shot("always-idle-indicator.png", indicatorActor(indicator), { width: 20, height: 20 });
 
   activateMenuAction(indicator._preferencesItem);
   let window = null;

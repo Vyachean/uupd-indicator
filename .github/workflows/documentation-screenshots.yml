@@ -15,7 +15,11 @@ concurrency:
 
 jobs:
   propose-updates:
-    if: github.event.workflow_run.conclusion == 'success'
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event != 'pull_request' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -28,43 +32,76 @@ jobs:
           ref: main
 
       - name: Download validated candidates from trusted main run
+        id: candidates
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
-        run: gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" --name documentation-screenshot-candidates --dir candidates
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          current_sha="$(git rev-parse HEAD)"
+          if [[ "$SOURCE_SHA" != "$current_sha" ]]; then
+            echo "Candidate run is stale; current main is $current_sha, source is $SOURCE_SHA."
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" --name documentation-screenshot-candidates --dir candidates; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No candidate artifact is available; capture is nonblocking."
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install decoded image comparison dependency
+        if: steps.candidates.outputs.available == 'true'
+        run: sudo apt-get update && sudo apt-get install -y python3-pil
 
       - name: Open or update documentation pull request
+        if: steps.candidates.outputs.available == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           branch=automation/documentation-screenshots
-          git fetch origin "$branch" || true
-          if git show-ref --verify --quiet "refs/remotes/origin/$branch"; then
-            git checkout -B "$branch" "origin/$branch"
-          else
-            git checkout -b "$branch" origin/main
-          fi
           mkdir -p screenshots
           for name in screenshot1.png screenshot2.png screenshot3.png screenshot-reboot-required-indicator.png; do
             test -s "candidates/$name"
+          done
+          if python3 scripts/compare-documentation-screenshots.py candidates screenshots; then
+            :
+          else
+            status=$?
+            if [[ "$status" == 3 ]]; then
+              echo "Decoded candidate pixels match the published images."
+              exit 0
+            fi
+            exit "$status"
+          fi
+          git fetch origin main
+          git checkout -B "$branch" origin/main
+          for name in screenshot1.png screenshot2.png screenshot3.png screenshot-reboot-required-indicator.png; do
             cp "candidates/$name" "screenshots/$name"
           done
           if git diff --quiet -- screenshots; then
-            echo "Documentation screenshots already match the validated capture."
+            echo "Candidate pixels changed only in PNG encoding; no documentation update is needed."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add screenshots/*.png
           git commit -m "docs: refresh demonstration screenshots"
-          git push --set-upstream origin "$branch"
+          if ! git push --force-with-lease --set-upstream origin "$branch"; then
+            echo "Could not push the screenshot branch; repository bot write permissions may be disabled."
+            exit 0
+          fi
           if gh pr view "$branch" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh pr edit "$branch" --repo "$GITHUB_REPOSITORY" \
               --title "docs: refresh demonstration screenshots" \
-              --body "Updates README demonstration images from a successful trusted GNOME 51 capture run. The capture validates the exact expected PNG set and compares two independent runs before proposing these files."
+              --body "Updates README demonstration images from a successful trusted GNOME 51 capture run. The capture validates the exact expected PNG set and compares two independent runs before proposing these files." \
+              || echo "Could not update screenshot PR; repository bot PR permissions may be disabled."
           else
             gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
               --title "docs: refresh demonstration screenshots" \
-              --body "Updates README demonstration images from a successful trusted GNOME 51 capture run. The capture validates the exact expected PNG set and compares two independent runs before proposing these files."
+              --body "Updates README demonstration images from a successful trusted GNOME 51 capture run. The capture validates the exact expected PNG set and compares two independent runs before proposing these files." \
+              || echo "Could not create screenshot PR; repository bot PR permissions may be disabled."
           fi

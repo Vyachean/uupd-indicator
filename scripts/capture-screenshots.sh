@@ -5,7 +5,21 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 OUTPUT_DIR="${SCREENSHOT_OUTPUT_DIR:-$REPO_ROOT/screenshot-artifacts}"
 capture_dir="$(mktemp -d "${TMPDIR:-/tmp}/uupd-screenshots.XXXXXX")"
-trap 'rm -rf -- "$capture_dir"' EXIT
+cleanup() {
+  status=$?
+  if [[ $status -ne 0 ]]; then
+    mkdir -p -- "$OUTPUT_DIR/diagnostics"
+    for run in a b; do
+      if [[ -d "$capture_dir/run-$run" ]]; then
+        mkdir -p -- "$OUTPUT_DIR/diagnostics/run-$run"
+        cp -a -- "$capture_dir/run-$run/." "$OUTPUT_DIR/diagnostics/run-$run/"
+      fi
+    done
+    echo "Preserved partial capture evidence in $OUTPUT_DIR/diagnostics" >&2
+  fi
+  rm -rf -- "$capture_dir"
+}
+trap cleanup EXIT
 
 for tool in gnome-shell-test-tool gnome-shell gnome-extensions dbus-run-session; do
   command -v "$tool" >/dev/null 2>&1 || { echo "ERROR: $tool is required for rendered screenshots" >&2; exit 1; }
