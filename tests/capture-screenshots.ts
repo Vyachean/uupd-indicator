@@ -7,7 +7,7 @@ import * as Scripting from "resource:///org/gnome/shell/ui/scripting.js";
 import { assert, requireValue } from "./assert.js";
 import {
   activateMenuAction, captureActorPng, captureRegionPng, captureWindowPng, currentExtension, currentIndicator,
-  disableExtension, getRow, indicatorActor, markSmokeCompleted, smokeCheckpoint, UUID, waitForIndicatorPresence,
+  disableExtension, getRow, indicatorActor, markSmokeCompleted, panelClockLabel, smokeCheckpoint, UUID, waitForIndicatorPresence,
 } from "./shell-test-boundary.js";
 import type { CaptureActor } from "./shell-test-boundary.js";
 
@@ -123,12 +123,13 @@ async function shot(name: string, actor: CaptureActor, minimum: { width: number;
 }
 
 async function contextualShot(name: string, bounds: { x: number; y: number; width: number; height: number }) {
-  // Freeze GNOME's live panel clock in this capture fixture so documentation
-  // pixels stay stable across runs without changing the desktop or extension.
-  const clock = requireValue(Main.panel.statusArea.dateMenu?._clockDisplay, "Panel clock unavailable");
-  clock.set_text("10:00");
   await settleCleanDesktop();
   await Scripting.sleep(100);
+  // GNOME 51 binds this test-only label to the live wall clock. Set and check
+  // its rendered value immediately before capturing the contextual desktop.
+  const clock = panelClockLabel();
+  clock.set_text("10:00");
+  assert(clock.text === "10:00", `Panel clock rendered unexpected text: ${clock.text}`);
   const actual = await captureRegionPng(bounds, out(name));
   GLib.file_set_contents(out(name.replace(/\.png$/, ".json")), JSON.stringify(actual));
   smokeCheckpoint(`Captured ${name} (${actual.width}x${actual.height})`);

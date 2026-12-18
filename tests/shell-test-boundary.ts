@@ -193,6 +193,14 @@ export function indicatorActor(value: TestIndicator): CaptureActor {
   };
 }
 
+/** Return GNOME 51's rendered panel clock label through a checked test boundary. */
+export function panelClockLabel(): St.Label {
+  const dateMenu: unknown = Main.panel.statusArea.dateMenu;
+  if (!record(dateMenu) || !(dateMenu._clockDisplay instanceof St.Label))
+    throw new Error("GNOME panel clock label is unavailable or has an unexpected shape");
+  return dateMenu._clockDisplay;
+}
+
 /** Capture the compositor's rendered actor bounds through Shell's in-process GI API. */
 export async function captureActorPng(actor: CaptureActor, path: string): Promise<{ width: number; height: number }> {
   const [x, y] = actor.get_transformed_position();
