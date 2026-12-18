@@ -107,16 +107,25 @@ export DBUS_SYSTEM_BUS_ADDRESS="$(head -n 1 "$system_bus_address_file")"
 print_runtime_diagnostics
 
 if [[ "$TEST_SCRIPT" == *capture-screenshots.js ]]; then
-  # Pin appearance and time only for screenshot scenarios. Settings live in
-  # this run's isolated XDG_CONFIG_HOME.
+  # Pin appearance in an isolated session bus so dconf can persist settings
+  # into this run's isolated XDG_CONFIG_HOME, then verify the effective values.
   export TZ=UTC
   export GDK_SCALE=1 GDK_DPI_SCALE=1
-  gsettings set org.gnome.desktop.interface gtk-theme 'Adwaita'
-  gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark'
-  gsettings set org.gnome.desktop.interface enable-animations false
-  gsettings set org.gnome.desktop.interface text-scaling-factor 1.0
-  gsettings set org.gnome.desktop.background color-shading-type 'solid'
-  gsettings set org.gnome.desktop.background primary-color '#202124'
+  dbus-run-session -- bash -euc '
+    gsettings set org.gnome.desktop.interface gtk-theme "Adwaita"
+    gsettings set org.gnome.desktop.interface color-scheme "prefer-dark"
+    gsettings set org.gnome.desktop.interface enable-animations false
+    gsettings set org.gnome.desktop.interface text-scaling-factor 1.0
+    gsettings set org.gnome.desktop.background color-shading-type "solid"
+    gsettings set org.gnome.desktop.background primary-color "#202124"
+
+    test "$(gsettings get org.gnome.desktop.interface gtk-theme)" = "'Adwaita'"
+    test "$(gsettings get org.gnome.desktop.interface color-scheme)" = "'prefer-dark'"
+    test "$(gsettings get org.gnome.desktop.interface enable-animations)" = "false"
+    test "$(gsettings get org.gnome.desktop.interface text-scaling-factor)" = "1.0"
+    test "$(gsettings get org.gnome.desktop.background color-shading-type)" = "'solid'"
+    test "$(gsettings get org.gnome.desktop.background primary-color)" = "'#202124'"
+  '
 fi
 
 command=(

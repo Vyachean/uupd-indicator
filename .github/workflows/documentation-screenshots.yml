@@ -61,6 +61,7 @@ jobs:
         if: steps.candidates.outputs.available == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
           branch=automation/documentation-screenshots
@@ -68,6 +69,12 @@ jobs:
           for name in screenshot1.png screenshot2.png screenshot3.png screenshot-reboot-required-indicator.png; do
             test -s "candidates/$name"
           done
+          git fetch origin main
+          fetched_sha="$(git rev-parse origin/main)"
+          if [[ "$SOURCE_SHA" != "$fetched_sha" ]]; then
+            echo "Candidate run became stale before comparison; current main is $fetched_sha, source is $SOURCE_SHA."
+            exit 0
+          fi
           if python3 scripts/compare-documentation-screenshots.py candidates screenshots; then
             :
           else
@@ -78,7 +85,6 @@ jobs:
             fi
             exit "$status"
           fi
-          git fetch origin main
           git checkout -B "$branch" origin/main
           for name in screenshot1.png screenshot2.png screenshot3.png screenshot-reboot-required-indicator.png; do
             cp "candidates/$name" "screenshots/$name"
@@ -91,11 +97,18 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add screenshots/*.png
           git commit -m "docs: refresh demonstration screenshots"
+          git fetch origin main
+          fetched_sha="$(git rev-parse origin/main)"
+          if [[ "$SOURCE_SHA" != "$fetched_sha" ]]; then
+            echo "Candidate run became stale before push; current main is $fetched_sha, source is $SOURCE_SHA."
+            exit 0
+          fi
           if ! git push --force-with-lease --set-upstream origin "$branch"; then
             echo "Could not push the screenshot branch; repository bot write permissions may be disabled."
             exit 0
           fi
-          if gh pr view "$branch" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          open_pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --head "$branch" --json number --jq '.[0].number // empty')"
+          if [[ -n "$open_pr" ]]; then
             gh pr edit "$branch" --repo "$GITHUB_REPOSITORY" \
               --title "docs: refresh demonstration screenshots" \
               --body "Updates README demonstration images from a successful trusted GNOME 51 capture run. The capture validates the exact expected PNG set and compares two independent runs before proposing these files." \
