@@ -14,10 +14,10 @@ import type { CaptureActor } from "./shell-test-boundary.js";
 const title = "Uupd Activity Indicator";
 const output = requireValue(GLib.getenv("SCREENSHOT_CAPTURE_DIR"), "SCREENSHOT_CAPTURE_DIR is required");
 const out = (name: string) => GLib.build_filenamev([output, name]);
-// GLib/systemd wall-clock timestamps are microseconds since the Unix epoch.
-// Keep fixture dates fixed so repeated documentation captures render identically.
+// Systemd wall-clock timestamps are microseconds; deployment checkedAt follows
+// Date.now() and is milliseconds. Keep both dates fixed for repeatable captures.
 const fixtureLastRunAt = 1_797_586_200_000_000; // 2026-12-18 09:30:00 UTC
-const fixtureDeploymentCheckedAt = 1_797_588_000_000_000; // 2026-12-18 10:00:00 UTC
+const fixtureDeploymentCheckedAt = 1_797_588_000_000; // 2026-12-18 10:00:00 UTC
 type Mode = "running" | "restart" | "failed" | "idle";
 
 function snapshot(serviceActiveState: string, deployment: "clean" | "reboot-required") {
@@ -69,6 +69,8 @@ function assertScenario(mode: Mode, popup = false) {
       const row = getRow(indicator, name);
       assert(row.label.text.length > 0, `Expected a label for popup row ${name}`);
       if (name !== "lastRun") assert(row.value.text.length > 0, `Expected a value for popup row ${name}`);
+      if (mode === "restart" && name === "lastChecked")
+        assert(row.value.text === "2026-12-18 10:00:00", `Unexpected rendered last checked date: ${row.value.text}`);
     }
   }
   return indicator;
