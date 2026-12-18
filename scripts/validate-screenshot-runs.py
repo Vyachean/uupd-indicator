@@ -3,7 +3,7 @@
 from pathlib import Path
 import sys
 
-from PIL import Image, ImageChops, ImageStat
+from PIL import Image, ImageChops, ImageDraw, ImageStat
 
 names = (
     "running-indicator.png", "running-popup.png", "restart-required-indicator.png",
@@ -109,6 +109,15 @@ for name in documentation_names:
     if a.size != b.size:
         raise SystemExit(f"ERROR: documentation repeat capture dimensions differ for {name}: {a.size} vs {b.size}")
     difference = ImageChops.difference(a, b)
+    if name in ("doc-indicator.png", "doc-restart-indicator.png"):
+        # GNOME's live clock is centered in the top panel. Ignore only this
+        # small region when checking repeatability; keep the captured image intact.
+        width, height = difference.size
+        clock_width, clock_height = min(240, width), min(48, height)
+        left = (width - clock_width) // 2
+        ImageDraw.Draw(difference).rectangle(
+            (left, 0, left + clock_width - 1, clock_height - 1), fill=(0, 0, 0),
+        )
     mean = sum(ImageStat.Stat(difference).mean) / 3
     if mean > 8.0:
         raise SystemExit(f"ERROR: documentation repeat capture differs too much for {name}: mean RGB delta {mean:.2f}")

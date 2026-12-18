@@ -175,7 +175,8 @@ export async function run() {
   assertScenario("restart", true);
   await shot("restart-required-popup.png", popupActor, { width: 200, height: 120 });
   const restartPopup = actorBounds(popupActor);
-  const restartContextWidth = Math.min(global.stage.width, restartPopup.width + 240);
+  // Give the panel clock extra room on the left of this right-aligned popup.
+  const restartContextWidth = Math.min(global.stage.width, restartPopup.width + 280);
   await contextualShot("doc-restart-popup.png", {
     x: Math.max(0, Math.min(global.stage.width - restartContextWidth, restartPopup.x + restartPopup.width / 2 - restartContextWidth / 2)),
     y: 0, width: restartContextWidth, height: Math.min(global.stage.height, restartPopup.y + restartPopup.height + 100),
