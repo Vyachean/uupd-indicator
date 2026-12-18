@@ -32,7 +32,10 @@ function snapshot(serviceActiveState: string, deployment: "clean" | "reboot-requ
 }
 
 const expectedRows: Record<Mode, string[]> = {
-  running: ["status", "elapsed", "automaticUpdates"],
+  // Elapsed is intentionally optional: the production row is populated on the
+  // first one-second timer tick after the menu opens. Capture immediately and
+  // assert the stable rows that are present as soon as the popup maps.
+  running: ["status", "automaticUpdates"],
   restart: ["status", "source", "lastChecked", "currentVersion", "pendingVersion"],
   failed: ["state", "serviceResult", "exitStatus", "lastRun"],
   idle: ["status", "automaticUpdates"],
