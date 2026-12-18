@@ -12,6 +12,7 @@ names = (
 documentation_names = (
     "doc-indicator.png", "doc-popup.png", "doc-restart-popup.png", "doc-restart-indicator.png", "doc-preferences.png",
 )
+expected_names = tuple(sorted((*names, *documentation_names)))
 minimum = {
     "running-indicator.png": (20, 20),
     "restart-required-indicator.png": (20, 20),
@@ -26,9 +27,9 @@ minimum = {
 def validate(folder: Path) -> dict[str, Image.Image]:
     if not folder.is_dir():
         raise SystemExit(f"ERROR: capture run directory missing: {folder}")
-    files = sorted(path.name for path in folder.glob("*.png") if path.name in names)
-    if files != sorted(names):
-        raise SystemExit(f"ERROR: expected exact capture set in {folder}: {files}")
+    files = sorted(path.name for path in folder.glob("*.png"))
+    if files != list(expected_names):
+        raise SystemExit(f"ERROR: expected exact union of technical and documentation captures in {folder}: {files}")
     result = {}
     for name in names:
         path = folder / name
