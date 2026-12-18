@@ -109,7 +109,7 @@ jobs:
           fi
           open_pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --head "$branch" --json number --jq '.[0].number // empty')"
           if [[ -n "$open_pr" ]]; then
-            gh pr edit "$branch" --repo "$GITHUB_REPOSITORY" \
+            gh pr edit "$open_pr" --repo "$GITHUB_REPOSITORY" \
               --title "docs: refresh demonstration screenshots" \
               --body "Updates README demonstration images from a successful trusted GNOME 51 capture run. The capture validates the exact expected PNG set and compares two independent runs before proposing these files." \
               || echo "Could not update screenshot PR; repository bot PR permissions may be disabled."
