@@ -80,7 +80,7 @@ jobs:
         run: |
           set -o pipefail
           SCREENSHOT_REUSE_PACKAGE=1 SCREENSHOT_OUTPUT_DIR="$PWD/screenshot-artifacts" \
-            ./scripts/capture-screenshots.sh 2>&1 | tee screenshot-capture.log
+            bash ./scripts/capture-screenshots.sh 2>&1 | tee screenshot-capture.log
 
       - name: Preserve capture diagnostics
         if: always()

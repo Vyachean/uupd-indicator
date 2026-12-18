@@ -1,4 +1,4 @@
-import { requireValue } from "./assert.js";
+import { assert, requireValue } from "./assert.js";
 import { activateMenuAction, captureStagePng, currentExtension, currentIndicator, disableExtension, settleShell, smokeCheckpoint, UUID, waitForIndicatorPresence } from "./shell-test-boundary.js";
 import GLib from "gi://GLib";
 import * as Scripting from "resource:///org/gnome/shell/ui/scripting.js";
@@ -19,6 +19,18 @@ function snapshot(serviceActiveState: string, deployment: "clean" | "reboot-requ
   });
 }
 
+function assertScenario(indicator: NonNullable<ReturnType<typeof currentIndicator>>, service: string, deployment: "clean" | "reboot-required") {
+  const extension = requireValue(currentExtension(), "Extension unavailable");
+  const state = requireValue(extension._state, "State store unavailable");
+  assert(state.getState().serviceActiveState === service, `Expected service state ${service}`);
+  assert(state.getState().deploymentStatus === deployment, `Expected deployment state ${deployment}`);
+  if (indicator.menu.isOpen) {
+    const visibleRows = Object.values(indicator._rows).filter(row => row?.item.visible);
+    assert(visibleRows.length > 0, "Expected visible popup state rows");
+    assert(visibleRows.some(row => row?.label.text.length > 0), "Expected popup labels");
+  }
+}
+
 async function shot(name: string) {
   await settleShell();
   await captureStagePng(out(name));
@@ -34,20 +46,25 @@ export async function run() {
   settings.set_boolean("show-reboot-required", true);
   settings.set_string("visibility-mode", "auto");
   snapshot("active", "clean");
+  assertScenario(requireValue(currentIndicator(), "Indicator unavailable"), "active", "clean");
   await shot("running-indicator.png");
   const indicator = requireValue(currentIndicator(), "Indicator unavailable");
   indicator.menu.open();
+  assertScenario(indicator, "active", "clean");
   await shot("running-popup.png");
   indicator.menu.close();
 
   snapshot("inactive", "reboot-required");
+  assertScenario(indicator, "inactive", "reboot-required");
   await shot("restart-required-indicator.png");
   indicator.menu.open();
+  assertScenario(indicator, "inactive", "reboot-required");
   await shot("restart-required-popup.png");
   indicator.menu.close();
 
   snapshot("failed", "clean");
   indicator.menu.open();
+  assertScenario(indicator, "failed", "clean");
   await shot("failed-popup.png");
   indicator.menu.close();
 
