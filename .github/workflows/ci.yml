@@ -6,6 +6,11 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Published automation branch SHA to validate
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -47,6 +52,17 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Validate dispatched commit
+        if: github.event_name == 'workflow_dispatch' && inputs.expected_sha != ''
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ || "$GITHUB_SHA" != "$EXPECTED_SHA" ]]; then
+            echo "Dispatched ref resolved to $GITHUB_SHA, expected $EXPECTED_SHA."
+            exit 1
+          fi
 
       - name: Trust only the checked-out workspace
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
