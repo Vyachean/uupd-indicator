@@ -6,8 +6,8 @@ import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as Scripting from "resource:///org/gnome/shell/ui/scripting.js";
 import { assert, requireValue } from "./assert.js";
 import {
-  activateMenuAction, captureActorPng, captureWindowPng, currentExtension, currentIndicator,
-  disableExtension, getRow, indicatorActor, markSmokeCompleted, smokeCheckpoint, UUID, waitForIndicatorPresence,
+  activateMenuAction, captureActorPng, captureRegionPng, captureWindowPng, currentExtension, currentIndicator,
+  disableExtension, getRow, indicatorActor, markSmokeCompleted, panelClockLabel, smokeCheckpoint, UUID, waitForIndicatorPresence,
 } from "./shell-test-boundary.js";
 import type { CaptureActor } from "./shell-test-boundary.js";
 
@@ -76,7 +76,7 @@ function assertScenario(mode: Mode, popup = false) {
   return indicator;
 }
 
-async function settlePreferencesWindow(window: Meta.Window) {
+async function settleCleanDesktop(window?: Meta.Window) {
   Main.overview.hide();
 
   // Test-tool startup can leave a desktop notification queued or visible over
@@ -90,16 +90,27 @@ async function settlePreferencesWindow(window: Meta.Window) {
   let stableFrames = 0;
   for (let attempt = 0; attempt < 40; attempt++) {
     await Scripting.sleep(100);
-    const actor = global.get_window_actors().find(candidate => candidate.meta_window === window);
-    const rect = window.get_frame_rect();
-    const current = `${rect.x},${rect.y},${rect.width},${rect.height}`;
-    const settled = Boolean(actor?.mapped && actor.visible && rect.width > 0 && rect.height > 0)
-      && !Main.overview.visible && !Main.messageTray.visible;
+    // Some session fixtures post a notification shortly after Shell startup.
+    // Clear newly queued notifications as well as the active banner until the
+    // desktop has stayed free of Shell overlays for several frames.
+    for (const source of Main.messageTray.getSources()) {
+      for (const notification of source.notifications.slice()) notification.destroy();
+    }
+    const rect = window?.get_frame_rect();
+    const actor = window
+      ? global.get_window_actors().find(candidate => candidate.meta_window === window)
+      : null;
+    const current = window && rect
+      ? `${rect.x},${rect.y},${rect.width},${rect.height}`
+      : `${global.stage.width},${global.stage.height}`;
+    const windowSettled = !window || Boolean(actor?.mapped && actor.visible && rect
+      && rect.width > 0 && rect.height > 0);
+    const settled = windowSettled && !Main.overview.visible && !Main.messageTray.visible;
     stableFrames = settled && current === previous ? stableFrames + 1 : 0;
     previous = current;
-    if (stableFrames >= 3) return rect;
+    if (stableFrames >= 3) return rect ?? null;
   }
-  throw new Error("Preferences window or Shell overlays did not settle before capture");
+  throw new Error("Desktop, preferences window, or Shell overlays did not settle before capture");
 }
 
 async function shot(name: string, actor: CaptureActor, minimum: { width: number; height: number }) {
@@ -109,6 +120,25 @@ async function shot(name: string, actor: CaptureActor, minimum: { width: number;
     `${name} bounds too small: ${actual.width}x${actual.height}`);
   GLib.file_set_contents(out(name.replace(/\.png$/, ".json")), JSON.stringify(actual));
   smokeCheckpoint(`Captured ${name} (${actual.width}x${actual.height})`);
+}
+
+async function contextualShot(name: string, bounds: { x: number; y: number; width: number; height: number }) {
+  await settleCleanDesktop();
+  await Scripting.sleep(100);
+  // GNOME 51 binds this test-only label to the live wall clock. Set and check
+  // its rendered value immediately before capturing the contextual desktop.
+  const clock = panelClockLabel();
+  clock.set_text("10:00");
+  assert(clock.text === "10:00", `Panel clock rendered unexpected text: ${clock.text}`);
+  const actual = await captureRegionPng(bounds, out(name));
+  GLib.file_set_contents(out(name.replace(/\.png$/, ".json")), JSON.stringify(actual));
+  smokeCheckpoint(`Captured ${name} (${actual.width}x${actual.height})`);
+}
+
+function actorBounds(actor: CaptureActor) {
+  const [x, y] = actor.get_transformed_position();
+  const [width, height] = actor.get_transformed_size();
+  return { x, y, width, height };
 }
 
 export async function run() {
@@ -128,18 +158,34 @@ export async function run() {
   snapshot("active", "clean");
   const indicator = assertScenario("running");
   await shot("running-indicator.png", indicatorActor(indicator), { width: 20, height: 20 });
+  // Show the complete panel and a restrained desktop strip below it.
+  await contextualShot("doc-indicator.png", { x: 0, y: 0, width: global.stage.width, height: Math.min(150, global.stage.height) });
   indicator.menu.open();
   assertScenario("running", true);
   const popupActor = indicator.menu.actor;
   await shot("running-popup.png", popupActor, { width: 200, height: 120 });
+  const runningPopup = actorBounds(popupActor);
+  const popupContextWidth = Math.min(global.stage.width, runningPopup.width + 240);
+  await contextualShot("doc-popup.png", {
+    x: Math.max(0, Math.min(global.stage.width - popupContextWidth, runningPopup.x + runningPopup.width / 2 - popupContextWidth / 2)),
+    y: 0, width: popupContextWidth, height: Math.min(global.stage.height, runningPopup.y + runningPopup.height + 100),
+  });
   indicator.menu.close();
 
   snapshot("inactive", "reboot-required");
   assertScenario("restart");
   await shot("restart-required-indicator.png", indicatorActor(indicator), { width: 20, height: 20 });
+  await contextualShot("doc-restart-indicator.png", { x: 0, y: 0, width: global.stage.width, height: Math.min(150, global.stage.height) });
   indicator.menu.open();
   assertScenario("restart", true);
   await shot("restart-required-popup.png", popupActor, { width: 200, height: 120 });
+  const restartPopup = actorBounds(popupActor);
+  // Give the panel clock extra room on the left of this right-aligned popup.
+  const restartContextWidth = Math.min(global.stage.width, restartPopup.width + 360);
+  await contextualShot("doc-restart-popup.png", {
+    x: Math.max(0, Math.min(global.stage.width - restartContextWidth, restartPopup.x + restartPopup.width / 2 - restartContextWidth / 2)),
+    y: 0, width: restartContextWidth, height: Math.min(global.stage.height, restartPopup.y + restartPopup.height + 100),
+  });
   indicator.menu.close();
 
   snapshot("failed", "clean");
@@ -161,7 +207,7 @@ export async function run() {
     if (window) break;
   }
   const preferences = requireValue(window, "Preferences window did not map; cannot capture preferences");
-  const settledFrame = await settlePreferencesWindow(preferences);
+  const settledFrame = requireValue(await settleCleanDesktop(preferences), "Preferences frame did not settle");
   const prefSize = await captureWindowPng(preferences, out("preferences.png"));
   assert(prefSize.width === settledFrame.width && prefSize.height === settledFrame.height,
     `Preferences capture did not use the settled frame bounds: ${prefSize.width}x${prefSize.height}`);
@@ -169,6 +215,15 @@ export async function run() {
   assert(prefSize.width >= 400 && prefSize.height >= 300, `Preferences window bounds too small: ${prefSize.width}x${prefSize.height}`);
   GLib.file_set_contents(out("preferences.json"), JSON.stringify(prefSize));
   smokeCheckpoint(`Captured preferences.png (${prefSize.width}x${prefSize.height})`);
+  const margin = 48;
+  const frame = preferences.get_frame_rect();
+  const docX = Math.max(0, frame.x - margin);
+  const docY = Math.max(0, frame.y - margin);
+  await contextualShot("doc-preferences.png", {
+    x: docX, y: docY,
+    width: Math.min(global.stage.width - docX, frame.width + margin * 2),
+    height: Math.min(global.stage.height - docY, frame.height + margin * 2),
+  });
   preferences.delete(global.get_current_time());
   disableExtension();
   await waitForIndicatorPresence(false);

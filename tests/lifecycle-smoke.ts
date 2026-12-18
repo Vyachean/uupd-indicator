@@ -19,13 +19,17 @@ function findPrefsWindow() {
 async function openAndClosePrefs() {
   assert(Main.extensionManager.openExtensionPrefs(UUID, "", {}), "GNOME should accept the preferences request");
   let window = null;
-  for (let attempt = 0; attempt < 50; attempt++) {
+  // Reopening the GTK preferences process late in the lifecycle probe can take
+  // longer than its initial startup. Keep waiting for the real window rather
+  // than treating a slow activation as a missing preferences implementation.
+  for (let attempt = 0; attempt < 150; attempt++) {
     await Scripting.sleep(100);
     window = findPrefsWindow();
     if (window)
       break;
   }
-  requireValue(window, "Preferences window should appear on every lifecycle iteration").delete(global.get_current_time());
+  const titles = global.get_window_actors().map(actor => actor.meta_window?.get_title()).filter(Boolean);
+  requireValue(window, `Preferences window should appear on every lifecycle iteration; visible windows: ${titles.join(", ") || "none"}`).delete(global.get_current_time());
   for (let attempt = 0; attempt < 50; attempt++) {
     await Scripting.sleep(100);
     if (!findPrefsWindow())

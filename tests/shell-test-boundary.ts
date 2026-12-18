@@ -193,6 +193,14 @@ export function indicatorActor(value: TestIndicator): CaptureActor {
   };
 }
 
+/** Return GNOME 51's rendered panel clock label through a checked test boundary. */
+export function panelClockLabel(): St.Label {
+  const dateMenu: unknown = Main.panel.statusArea.dateMenu;
+  if (!record(dateMenu) || !(dateMenu._clockDisplay instanceof St.Label))
+    throw new Error("GNOME panel clock label is unavailable or has an unexpected shape");
+  return dateMenu._clockDisplay;
+}
+
 /** Capture the compositor's rendered actor bounds through Shell's in-process GI API. */
 export async function captureActorPng(actor: CaptureActor, path: string): Promise<{ width: number; height: number }> {
   const [x, y] = actor.get_transformed_position();
@@ -233,6 +241,20 @@ async function captureScreenshotArea(
     stream.close(null);
     throw new Error(`Shell screenshot_area failed for ${path}: ${String(error)}`, { cause: error });
   }
+}
+
+/** Capture a compositor region that provides desktop context around a UI actor. */
+export async function captureRegionPng(
+  bounds: { x: number; y: number; width: number; height: number }, path: string,
+): Promise<{ width: number; height: number }> {
+  const stage = global.stage;
+  const x = Math.max(0, Math.floor(bounds.x));
+  const y = Math.max(0, Math.floor(bounds.y));
+  const width = Math.min(Math.ceil(bounds.width), stage.width - x);
+  const height = Math.min(Math.ceil(bounds.height), stage.height - y);
+  if (width < 1 || height < 1) throw new Error(`Invalid contextual screenshot bounds ${x},${y} ${width}x${height}`);
+  await captureScreenshotArea({ x, y, width, height }, path);
+  return { width, height };
 }
 
 export async function waitForIndicatorPresence(present: boolean): Promise<void> {
