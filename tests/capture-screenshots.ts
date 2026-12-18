@@ -14,6 +14,10 @@ import type { CaptureActor } from "./shell-test-boundary.js";
 const title = "Uupd Activity Indicator";
 const output = requireValue(GLib.getenv("SCREENSHOT_CAPTURE_DIR"), "SCREENSHOT_CAPTURE_DIR is required");
 const out = (name: string) => GLib.build_filenamev([output, name]);
+// Systemd wall-clock timestamps are microseconds; deployment checkedAt follows
+// Date.now() and is milliseconds. Keep both dates fixed for repeatable captures.
+const fixtureLastRunAt = 1_797_586_200_000_000; // 2026-12-18 09:30:00 UTC
+const fixtureDeploymentCheckedAt = 1_797_588_000_000; // 2026-12-18 10:00:00 UTC
 type Mode = "running" | "restart" | "failed" | "idle";
 
 function snapshot(serviceActiveState: string, deployment: "clean" | "reboot-required") {
@@ -25,10 +29,10 @@ function snapshot(serviceActiveState: string, deployment: "clean" | "reboot-requ
     serviceResult: serviceActiveState === "failed" ? "exit-code" : "success",
     serviceExecMainStatus: serviceActiveState === "failed" ? 1 : 0,
     serviceInactiveExitTimestampMonotonic: serviceActiveState === "active" ? GLib.get_monotonic_time() - 600000000 : null,
-    serviceInactiveEnterTimestamp: serviceActiveState === "failed" ? 1766000000000000 : null,
+    serviceInactiveEnterTimestamp: serviceActiveState === "failed" ? fixtureLastRunAt : null,
   });
   state.updateDeploymentStatus({
-    status: deployment, source: deployment === "clean" ? null : "rpm-ostree", checkedAt: 1766000000,
+    status: deployment, source: deployment === "clean" ? null : "rpm-ostree", checkedAt: fixtureDeploymentCheckedAt,
     ...(deployment === "reboot-required" ? { details: { currentVersion: "45.1", pendingVersion: "45.2", pendingId: "demo" } } : {}),
   });
 }
@@ -65,6 +69,8 @@ function assertScenario(mode: Mode, popup = false) {
       const row = getRow(indicator, name);
       assert(row.label.text.length > 0, `Expected a label for popup row ${name}`);
       if (name !== "lastRun") assert(row.value.text.length > 0, `Expected a value for popup row ${name}`);
+      if (mode === "restart" && name === "lastChecked")
+        assert(row.value.text === "2026-12-18 10:00:00", `Unexpected rendered last checked date: ${row.value.text}`);
     }
   }
   return indicator;
