@@ -5,7 +5,7 @@ import * as Scripting from "resource:///org/gnome/shell/ui/scripting.js";
 import { assert, requireValue } from "./assert.js";
 import {
   activateMenuAction, captureActorPng, captureWindowPng, currentExtension, currentIndicator,
-  disableExtension, getRow, indicatorActor, smokeCheckpoint, UUID, waitForIndicatorPresence,
+  disableExtension, getRow, indicatorActor, markSmokeCompleted, smokeCheckpoint, UUID, waitForIndicatorPresence,
 } from "./shell-test-boundary.js";
 import type { CaptureActor } from "./shell-test-boundary.js";
 
@@ -135,6 +135,7 @@ export async function run() {
   preferences.delete(global.get_current_time());
   disableExtension();
   await waitForIndicatorPresence(false);
+  markSmokeCompleted();
 }
 
 export function finish() { console.info(`${UUID} screenshot capture finished`); }
