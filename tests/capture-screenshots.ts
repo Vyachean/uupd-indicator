@@ -1,6 +1,8 @@
 import GLib from "gi://GLib";
 import Gio from "gi://Gio";
+import Meta from "gi://Meta";
 import St from "gi://St";
+import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as Scripting from "resource:///org/gnome/shell/ui/scripting.js";
 import { assert, requireValue } from "./assert.js";
 import {
@@ -68,6 +70,32 @@ function assertScenario(mode: Mode, popup = false) {
   return indicator;
 }
 
+async function settlePreferencesWindow(window: Meta.Window) {
+  Main.overview.hide();
+
+  // Test-tool startup can leave a desktop notification queued or visible over
+  // the application. Destroy both the active banner and queued notifications
+  // through their sources so another banner cannot slide in during capture.
+  for (const source of Main.messageTray.getSources()) {
+    for (const notification of source.notifications.slice()) notification.destroy();
+  }
+
+  let previous = "";
+  let stableFrames = 0;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    await Scripting.sleep(100);
+    const actor = global.get_window_actors().find(candidate => candidate.meta_window === window);
+    const rect = window.get_frame_rect();
+    const current = `${rect.x},${rect.y},${rect.width},${rect.height}`;
+    const settled = Boolean(actor?.mapped && actor.visible && rect.width > 0 && rect.height > 0)
+      && !Main.overview.visible && !Main.messageTray.visible;
+    stableFrames = settled && current === previous ? stableFrames + 1 : 0;
+    previous = current;
+    if (stableFrames >= 3) return rect;
+  }
+  throw new Error("Preferences window or Shell overlays did not settle before capture");
+}
+
 async function shot(name: string, actor: CaptureActor, minimum: { width: number; height: number }) {
   await Scripting.sleep(100);
   const actual = await captureActorPng(actor, out(name));
@@ -127,8 +155,11 @@ export async function run() {
     if (window) break;
   }
   const preferences = requireValue(window, "Preferences window did not map; cannot capture preferences");
-  await Scripting.sleep(500);
+  const settledFrame = await settlePreferencesWindow(preferences);
   const prefSize = await captureWindowPng(preferences, out("preferences.png"));
+  assert(prefSize.width === settledFrame.width && prefSize.height === settledFrame.height,
+    `Preferences capture did not use the settled frame bounds: ${prefSize.width}x${prefSize.height}`);
+  assert(!Main.overview.visible && !Main.messageTray.visible, "Shell overlay appeared during preferences capture");
   assert(prefSize.width >= 400 && prefSize.height >= 300, `Preferences window bounds too small: ${prefSize.width}x${prefSize.height}`);
   GLib.file_set_contents(out("preferences.json"), JSON.stringify(prefSize));
   smokeCheckpoint(`Captured preferences.png (${prefSize.width}x${prefSize.height})`);
