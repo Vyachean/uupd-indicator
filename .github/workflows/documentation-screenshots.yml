@@ -64,7 +64,7 @@ jobs:
           set -euo pipefail
           branch=automation/documentation-screenshots-candidates
           mkdir -p screenshots
-          for name in screenshot1.png screenshot2.png screenshot3.png screenshot-reboot-required-indicator.png; do
+          for name in screenshot1.png screenshot2.png screenshot3.png screenshot-reboot-required-indicator.png screenshot-preferences.png; do
             test -s "candidates/$name"
           done
           git fetch origin main
@@ -84,7 +84,7 @@ jobs:
             exit "$status"
           fi
           git checkout -B "$branch" origin/main
-          for name in screenshot1.png screenshot2.png screenshot3.png screenshot-reboot-required-indicator.png; do
+          for name in screenshot1.png screenshot2.png screenshot3.png screenshot-reboot-required-indicator.png screenshot-preferences.png; do
             cp "candidates/$name" "screenshots/$name"
           done
           if git diff --quiet -- screenshots; then
