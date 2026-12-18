@@ -1,6 +1,6 @@
 # GNOME Shell 51 verification
 
-The primary runtime target is Bluefin with GNOME Shell 51. Other systems with equivalent uupd integration are compatibility candidates; additional real-host verification is tracked separately in #16. **Real host verification is pending / unverified** until an acceptance run on that host is recorded. Passing source checks or a container smoke test does not establish GNOME Shell 51 host compatibility. See the [compatibility matrix](compatibility.md) and [host performance procedure](host-performance.md). Stable promotion may be approved after exact-candidate review and passing automated checks without waiting for naturally occurring update events; keep unverified host scenarios open in #15.
+The primary runtime target is Bluefin with GNOME Shell 51. Other systems with equivalent uupd integration are compatibility candidates; additional real-host verification is tracked separately in #16. Stable v7 practical host acceptance was recorded on 2026-12-19: Bluefin GNOME 51, Extstream installation, normal operation and restart-required notifications. Detailed diagnostics and unobserved scenarios remain unverified. Passing source checks or a container smoke test does not establish GNOME Shell 51 host compatibility. See the [compatibility matrix](compatibility.md) and [host performance procedure](host-performance.md). Stable promotion may be approved after exact-candidate review and passing automated checks without waiting for naturally occurring update events; record unverified host scenarios in the acceptance report (#15).
 
 ## Check layers
 
@@ -62,7 +62,7 @@ Run these steps in a real logged-in Bluefin GNOME Shell 51 session. They are obs
 
    Confirm this is Bluefin and GNOME Shell 51.
 
-2. If migrating from the original UUID, follow the README migration steps first. For stable-release acceptance, install or adopt with Extstream as described in the [README](../README.md#install-with-extstream) and record the actual installed version after any queued delivery has been applied at Shell startup. For an exact prerelease, use the [standalone guide](standalone-installation.md); for development, use source or a verified CI ZIP as described in the README. Do not overwrite an Extstream-managed copy with another installer. The Extstream and CI ZIP routes need no Node.js on the Bluefin host. Log out and back in as needed and enable the extension.
+2. If migrating from the original UUID, follow the README migration steps first. For stable-release acceptance, install or adopt with Extstream as described in the [README](../README.md#install-with-extstream) and record the actual installed version after any queued delivery has been applied at Shell startup. For an exact prerelease, use the [standalone guide](standalone-installation.md); for development, use source or a verified CI ZIP as described in [development and testing](development.md). Do not overwrite an Extstream-managed copy with another installer. The Extstream and CI ZIP routes need no Node.js on the Bluefin host. Log out and back in as needed and enable the extension.
 
 3. Confirm the extension identity, enabled state, and installed path:
 
