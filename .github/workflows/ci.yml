@@ -15,7 +15,47 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify documentation-only changes
+        id: classify
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          python3 - <<'PY'
+          import os, subprocess
+          docs_only = False
+          if os.environ["EVENT"] in ("push", "pull_request"):
+              try:
+                  base, head = os.environ["BASE"], os.environ["HEAD"]
+                  if os.environ["EVENT"] == "pull_request":
+                      base = subprocess.check_output(["git", "merge-base", base, head], text=True).strip()
+                  paths = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", base, head]).split(b"\0")
+                  paths = [p for p in paths if p]
+                  docs_only = bool(paths) and all(
+                      p == b"README.md" or p == b"CHANGELOG.md"
+                      or (p.startswith(b"docs/") and p.endswith(b".md"))
+                      or (p.startswith(b"screenshots/") and p.endswith(b".png"))
+                      for p in paths
+                  )
+              except subprocess.CalledProcessError:
+                  pass
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print("docs_only=" + str(docs_only).lower(), file=out)
+          PY
+
   required-gnome-51:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     name: required / GNOME 51 build and package
     runs-on: ubuntu-latest
     container:
