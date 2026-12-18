@@ -14,18 +14,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  propose-updates:
+  stage-candidates:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
-      (github.event.workflow_run.event == 'push' ||
-       github.event.workflow_run.event == 'workflow_dispatch') &&
+      github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       actions: read
       contents: write
-      pull-requests: write
     steps:
       - name: Check out trusted main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -57,10 +55,9 @@ jobs:
         if: steps.candidates.outputs.available == 'true'
         run: sudo apt-get update && sudo apt-get install -y python3-pil
 
-      - name: Open or update documentation pull request
+      - name: Stage changed documentation screenshots
         if: steps.candidates.outputs.available == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
@@ -96,7 +93,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add screenshots/*.png
-          git commit -m "docs: refresh demonstration screenshots"
+          git commit -m "docs: refresh demonstration screenshots" \
+            -m "Source SHA: $SOURCE_SHA"
           git fetch origin main
           fetched_sha="$(git rev-parse origin/main)"
           if [[ "$SOURCE_SHA" != "$fetched_sha" ]]; then
@@ -133,16 +131,4 @@ jobs:
               echo "Could not push the screenshot branch; remote stayed at '${expected_sha:-absent}'. Check repository bot write permissions and push errors above."
             fi
             exit 0
-          fi
-          open_pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --head "$branch" --json number --jq '.[0].number // empty')"
-          if [[ -n "$open_pr" ]]; then
-            gh pr edit "$open_pr" --repo "$GITHUB_REPOSITORY" \
-              --title "docs: refresh demonstration screenshots" \
-              --body "Updates README demonstration images from a successful trusted GNOME 51 capture run. The capture validates the exact expected PNG set and compares two independent runs before proposing these files." \
-              || echo "Could not update screenshot PR; repository bot PR permissions may be disabled."
-          else
-            gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
-              --title "docs: refresh demonstration screenshots" \
-              --body "Updates README demonstration images from a successful trusted GNOME 51 capture run. The capture validates the exact expected PNG set and compares two independent runs before proposing these files." \
-              || echo "Could not create screenshot PR; repository bot PR permissions may be disabled."
           fi
