@@ -10,6 +10,8 @@ import {
 } from "./deploymentStatusProvider.js";
 import type { DeploymentUpdate, IndicatorStateStore } from "./state.js";
 
+let systemBusWarningLogged = false;
+
 export interface DeploymentStatusCoordinatorOptions {
   checkDeploymentStatus?: (cancellable: Cancellable) => Promise<DeploymentCheckResult>;
   minCheckIntervalMs?: number;
@@ -119,7 +121,10 @@ export function createDeploymentStatusCoordinator(
           void check();
       });
   } catch (error: unknown) {
-    console.warn(`[uupd-indicator] logind resume notifications unavailable: ${getErrorMessage(error)}`);
+    if (!systemBusWarningLogged) {
+      systemBusWarningLogged = true;
+      console.warn(`[uupd-indicator] system bus unavailable for deployment notifications: ${getErrorMessage(error)}`);
+    }
   }
 
   // External rpm-ostree operations can change deployment state without uupd.
@@ -135,7 +140,8 @@ export function createDeploymentStatusCoordinator(
           void check();
       });
   } catch (error: unknown) {
-    console.warn(`[uupd-indicator] rpm-ostree change notifications unavailable: ${getErrorMessage(error)}`);
+    if (!systemBusWarningLogged)
+      console.warn(`[uupd-indicator] system bus unavailable for deployment notifications: ${getErrorMessage(error)}`);
   }
 
   void check();

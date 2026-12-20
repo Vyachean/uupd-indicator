@@ -1,7 +1,7 @@
 import Gio from "gi://Gio";
 import Gtk from "gi://Gtk";
 import Adw from "gi://Adw";
-import { checkStableRelease, RELEASES_URL } from "./prefs/releaseCheck.js";
+import { checkStableRelease, RELEASES_URL } from "./lib/releaseCheck.js";
 
 import {
   ExtensionPreferences,
