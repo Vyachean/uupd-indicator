@@ -108,6 +108,9 @@ export class SystemdUupdStateProvider {
     const cancellable = new Gio.Cancellable();
     this._initCancellable = cancellable;
     try {
+      // GIO exposes system-bus address discovery only as a synchronous helper.
+      // It reads local bus configuration; connection setup and all systemd calls
+      // remain asynchronous and cancellable on the dedicated connection below.
       const address = Gio.dbus_address_get_for_bus_sync(Gio.BusType.SYSTEM, cancellable);
       Gio.DBusConnection.new_for_address(address,
         Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,

@@ -147,6 +147,9 @@ export const UupdIndicator = GObject.registerClass(
     declare private _hintRow: ReturnType<typeof createTextRow>;
     declare private _dismissItem: PopupMenu.PopupMenuItem;
 
+    // PanelMenu.Button in GNOME 51 still exposes the legacy alignment/name/menu
+    // initializer; its typed constructor props do not describe this extension's
+    // established positional call. Keep _init and forward the supported form.
     override _init(
       optionsOrAlignment: Partial<PanelMenu.Button.ConstructorProps> | number = 0.0,
       nameText = _("Uupd Activity Indicator"),

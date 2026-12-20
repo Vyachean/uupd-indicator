@@ -15,7 +15,7 @@ import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 import { Extension } from "resource:///org/gnome/shell/extensions/extension.js";
 
 import { UupdIndicator } from "./lib/indicator.js";
-import { SETTINGS_SCHEMA_ID, readLastSuccessfulRun, connectRunHistory } from "./lib/settings.js";
+import { readLastSuccessfulRun, connectRunHistory } from "./lib/settings.js";
 import { SystemdUupdStateProvider } from "./lib/systemdProvider.js";
 import { connectUpdateNotifications } from "./lib/notifications.js";
 import { IndicatorStateStore } from "./lib/state.js";
@@ -32,7 +32,7 @@ export default class UupdIndicatorExtension extends Extension {
 
   override enable(): void {
     try {
-      this._settings = this.getSettings(SETTINGS_SCHEMA_ID);
+      this._settings = this.getSettings();
       const store = new IndicatorStateStore(readLastSuccessfulRun(this._settings));
       this._state = store;
       this._disconnectHistory = connectRunHistory(store, this._settings);
