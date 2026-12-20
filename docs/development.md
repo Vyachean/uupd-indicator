@@ -64,6 +64,28 @@ If `gnome-extensions install` reports that `metadata.json` is missing, the outer
 
 ## Development and verification
 
+### Targeted preflight and diagnostics
+
+Install dependencies once with `npm ci` (Node 22.13 or newer); repeat after the lockfile changes. During iteration select the checks relevant to the change:
+
+| Change | Local checks |
+| --- | --- |
+| TypeScript | `npm run typecheck && npm run lint`; `npm run build` when runtime output changes |
+| GJS unit test | `npm run build && glib-compile-schemas dist/uupd-indicator@vyachean.github.io/schemas && npm run build:tests`, then e.g. `GSETTINGS_BACKEND=memory gjs -m test-artifacts/tests/state.js` |
+| Private D-Bus fixture | After the same build, `dbus-run-session -- bash -c 'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; gjs -m test-artifacts/tests/systemd-provider-dbus.js'`; replace the test name with `rpm-ostree-dbus.js` for deployment reads |
+| Installer or diagnostics | `bash scripts/test-install-extension.sh`, `python3 tests/host-diagnostics.py`, or `python3 tests/profile-shell.py`, as applicable |
+| Shell scripts | `bash -n scripts/<changed-script>.sh` |
+| UI or lifecycle | `bash scripts/run-smoke-test.sh`; use `SMOKE_TEST_SCRIPT=test-artifacts/tests/prefs-smoke.js` or `test-artifacts/tests/lifecycle-smoke.js` for the other fixtures |
+| Rendered UI | `bash scripts/capture-screenshots.sh`, then inspect `screenshot-artifacts/` and `screenshot-artifacts/documentation/` |
+
+The GJS and Shell checks require the GNOME 51 environment described below. The smoke runner creates private session and system buses and disposable XDG directories. It builds the package and test modules by default; to select another fixture with a matching already-built package, set `SMOKE_ARCHIVE="$PWD/build-artifacts/uupd-indicator@vyachean.github.io.shell-extension.zip"`. `SMOKE_REUSE_TESTS=1` additionally skips test compilation: use it only after `npm run build:tests` and while both test sources and staged extension are unchanged. The screenshot runner compiles once for its two isolated captures. Neither fixture validates actual systemd or Bluefin behavior.
+
+For the full required gate, use the Fedora 45 GNOME 51 prerequisites listed in [.github/workflows/ci.yml](../.github/workflows/ci.yml), run `npm ci`, then `bash scripts/ci-static.sh`. The hosted smoke and screenshot workflows list their additional prerequisites. Use an isolated executor, without mounting the host desktop, buses, home or an unrestricted Docker socket. The [Dash Suggestions image strategy](https://github.com/Vyachean/gnome-extension-dash-suggestions/blob/main/docs/shell-testing.md) caches a code-independent image with BuildKit; this repository currently installs packages in its existing CI container rather than building such an image. Its [pilot](https://github.com/Vyachean/gnome-extension-dash-suggestions/issues/88) is ongoing, so do not duplicate its environment experiments without demonstrated benefit.
+
+For real-host investigation, `just status` and `just logs` inspect the user's session; `bash scripts/collect-host-diagnostics.sh` writes a report containing host details and journal output (review it before sharing). See [GNOME 51 verification](gnome51-verification.md) and [host performance](host-performance.md) for host procedures. These host commands are separate from isolated fixtures.
+
+For API and implementation review, use the [GNOME Shell 51 source](https://gitlab.gnome.org/GNOME/gnome-shell/-/tree/gnome-51), [Shell 51 JavaScript API](https://gnome.pages.gitlab.gnome.org/gnome-shell/shell/), and the [GNOME 51 upgrade guide](https://gjs.guide/extensions/upgrading/gnome-shell-51.html). Oxfmt is not currently a project gate; introducing it would require a formatting policy and baseline, so it is not added solely for this workflow.
+
 The extension is written in strict TypeScript in `src/` and built for GNOME's GJS runtime. The build emits JavaScript into `dist/uupd-indicator@vyachean.github.io`; that generated tree is what packaging and installation use. The extension owns a plain state store. The systemd and deployment backends publish independent observations, native GSettings supplies preferences, and pure state derivation drives the indicator. The systemd adapter refreshes only the affected unit for unit-specific events; startup, global unit-file changes and recovery refresh both.
 
 ```bash

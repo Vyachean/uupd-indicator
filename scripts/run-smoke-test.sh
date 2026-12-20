@@ -71,7 +71,9 @@ if [ -z "${SMOKE_ARCHIVE:-}" ]; then
   bash "$SCRIPT_DIR/package-extension.sh"
 fi
 
-npm run --prefix "$REPO_ROOT" build:tests
+if [[ "${SMOKE_REUSE_TESTS:-0}" != 1 ]]; then
+  npm run --prefix "$REPO_ROOT" build:tests
+fi
 [ -f "$TEST_SCRIPT" ] || fail "smoke test script not found: $TEST_SCRIPT"
 
 [ -f "$ZIP_PATH" ] || fail "expected extension zip was not created: $ZIP_PATH"
