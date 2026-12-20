@@ -34,7 +34,10 @@ fi
 
 mkdir -p -- "$capture_dir/run-a" "$capture_dir/run-b"
 for run in a b; do
+  reuse_tests=0
+  [[ "$run" == b ]] && reuse_tests=1
   SCREENSHOT_CAPTURE_DIR="$capture_dir/run-$run" \
+    SMOKE_REUSE_TESTS="$reuse_tests" \
     SMOKE_ARCHIVE="$REPO_ROOT/build-artifacts/uupd-indicator@vyachean.github.io.shell-extension.zip" \
     SMOKE_TEST_SCRIPT=test-artifacts/tests/capture-screenshots.js \
     bash "$SCRIPT_DIR/run-smoke-test.sh"
