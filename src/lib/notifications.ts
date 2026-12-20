@@ -10,6 +10,8 @@ const EPISODE = "episode:unidentified";
 /** One tiny local read per enable; never poll or start a subprocess. */
 function readBootId(): string | null {
   try {
+    // This is a bounded read of one small kernel procfs value, performed once
+    // per enable. Keeping it synchronous avoids a new async lifecycle path.
     const [ok, bytes] = GLib.file_get_contents("/proc/sys/kernel/random/boot_id");
     const id = new TextDecoder().decode(bytes).trim();
     return ok && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id) ? id : null;

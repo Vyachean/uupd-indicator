@@ -1,7 +1,7 @@
 import Gio from "gi://Gio";
 import Gtk from "gi://Gtk";
 import Adw from "gi://Adw";
-import { checkStableRelease, RELEASES_URL } from "./lib/releaseCheck.js";
+import { checkStableRelease, RELEASES_URL } from "./prefs/releaseCheck.js";
 
 import {
   ExtensionPreferences,
@@ -9,7 +9,6 @@ import {
 } from "resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js";
 
 import {
-  SETTINGS_SCHEMA_ID,
   NOTIFY_EVENTS_KEY,
   getVisibilityMode,
   SHOW_REBOOT_REQUIRED_KEY,
@@ -20,7 +19,7 @@ import {
 
 export default class UupdIndicatorPreferences extends ExtensionPreferences {
   override async fillPreferencesWindow(window: Adw.PreferencesWindow): Promise<void> {
-    const settings = this.getSettings(SETTINGS_SCHEMA_ID);
+    const settings = this.getSettings();
     const visibilityOptions = [
       {
         id: VISIBILITY_MODE_AUTO,

@@ -118,7 +118,9 @@ export function createDeploymentStatusCoordinator(
         if (!parameters.get_child_value(0).get_boolean())
           void check();
       });
-  } catch { /* logind is optional; menu and service events still refresh */ }
+  } catch (error: unknown) {
+    console.warn(`[uupd-indicator] logind resume notifications unavailable: ${getErrorMessage(error)}`);
+  }
 
   // External rpm-ostree operations can change deployment state without uupd.
   // Subscribe without activating the daemon or polling. bootc-only external
@@ -132,7 +134,9 @@ export function createDeploymentStatusCoordinator(
         if (hasDeploymentChange(parameters))
           void check();
       });
-  } catch { /* rpm-ostree is optional */ }
+  } catch (error: unknown) {
+    console.warn(`[uupd-indicator] rpm-ostree change notifications unavailable: ${getErrorMessage(error)}`);
+  }
 
   void check();
 

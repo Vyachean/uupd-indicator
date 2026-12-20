@@ -2,7 +2,7 @@ import { assert, requireValue } from "./assert.js";
 import Gio from "gi://Gio";
 import GLib from "gi://GLib";
 import Soup from "gi://Soup?version=3.0";
-import { checkStableRelease, parseReleaseResponse } from "../src/lib/releaseCheck.js";
+import { checkStableRelease, parseReleaseResponse } from "../src/prefs/releaseCheck.js";
 
 const reply = (tag_name: string, overrides: { draft?: boolean; prerelease?: boolean } = {}) => JSON.stringify({ tag_name, draft: false, prerelease: false, ...overrides }) + "\n200";
 assert(parseReleaseResponse(reply("v4"), 3).status === "available", "New stable version");
