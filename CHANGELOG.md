@@ -1,5 +1,13 @@
 # Changelog
 
+## v8 — Test release
+
+- Use the settings schema declared in extension metadata.
+- Report system bus and deployment signal subscription failures separately, preserving independent subscriptions.
+- Document justified lifecycle and synchronous-read choices for GNOME 51.
+- Improve development preflight and reuse matching build artifacts for smoke tests and screenshots.
+- GNOME 51 container checks passed; real Bluefin host acceptance remains unverified.
+
 ## v7 — Test release
 
 - Retain restart-required reminders in GNOME's normal notification center instead of using transient banners.
