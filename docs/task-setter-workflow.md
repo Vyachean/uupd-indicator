@@ -1,6 +1,6 @@
 # Manager and task-setter workflow
 
-The manager-architect sets tasks and owns semantic acceptance. ProPR GPT/Codex executors implement them; GitHub Actions verifies the exact head; Vyachean owns releases. Executor instructions and development preflight remain in [AGENTS.md](../AGENTS.md).
+The manager-architect sets tasks and owns semantic acceptance. ProPR GPT/Codex executors implement them; GitHub Actions verifies the exact head; the manager may drive stable releases under the owner’s standing approval. Executor instructions and development preflight remain in [AGENTS.md](../AGENTS.md).
 
 ## Start with the outcome
 
@@ -8,7 +8,7 @@ Describe the observable outcome and evidence that would prove it. Read the curre
 
 ## Make an issue ready
 
-Before applying `AI`, record the baseline SHA and observed behavior, and resolve the contract so the executor has no architecture choice left to make. Scope one coherent increment, identify merged prerequisites and name overlapping work. Map each acceptance criterion to the cheapest check that could falsify it, including a reviewer check where judgment is required. State that there is no release or version bump. Link to [AGENTS.md](../AGENTS.md) instead of copying its rules into the issue.
+Before applying `AI`, record the baseline SHA and observed behavior, and resolve the contract so the executor has no architecture choice left to make. Scope one coherent increment, identify merged prerequisites and name overlapping work. Map each acceptance criterion to the cheapest check that could falsify it, including a reviewer check where judgment is required. State that there is no release or version bump, except for release PRs. Link to [AGENTS.md](../AGENTS.md) instead of copying its rules into the issue.
 
 For research, specify the decision to make, method, bounds, deliverable and stop condition. If material input is missing, resolve it before applying `AI`.
 
@@ -38,8 +38,12 @@ Classify a finding as an implementation defect, missing test, documentation drif
 
 ## Merge and complete
 
-Squash-merge only after semantic acceptance and all required checks are green on the exact final head and the branch is up to date with the base. Immediately before merging, recheck the live head SHA and its checks; merge using the reviewed `sha`. Do not use auto-merge or merge release/version PRs or owner-authored PRs. A merge is not completion while any acceptance criterion remains unverified; record the missing evidence and its owner. The manager does not make releases, tags, version bumps or settings changes.
+Squash-merge only after semantic acceptance and all required checks are green on the exact final head and the branch is up to date with the base. Immediately before merging, recheck the live head SHA and its checks; merge using the reviewed `sha`. Do not use auto-merge or merge owner-authored PRs. A merge is not completion while any acceptance criterion remains unverified; record the missing evidence and its owner.
+
+When `main` has unreleased user-visible product changes, required CI is green and nothing else is ready to merge, the manager may drive at most one stable release per cycle, batching merged work. Follow [the independent release process](independent-release.md) exactly: delegate the version-bump, release-notes and request-file PR to ProPR as an ordinary ready issue, then review and squash-merge it like any PR. The manager may apply required labels, request files and `workflow_dispatch` runs. Verify the published release, asset and SHA-256 digest, and report the version.
+
+The owner’s standing approval covers maintainer approval steps. Never assert an unperformed check, including real-host acceptance; such steps must be explicitly owner-waivable, and the waiver must be recorded with the evidence actually produced. Never move or recreate tags, overwrite published assets, bypass required checks or change repository settings.
 
 ## Report
 
-Keep each cycle report short: merged work with head SHA; work sent back with findings; dispatched work; and owner-only items, including release decisions, real GNOME-session verification and blockers with their resumption conditions.
+Keep each cycle report short: merged work with head SHA; work sent back with findings; dispatched work; released version; and owner-only items, including real GNOME-session verification and blockers with their resumption conditions.
