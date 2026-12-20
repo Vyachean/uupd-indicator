@@ -10,8 +10,6 @@ import {
 } from "./deploymentStatusProvider.js";
 import type { DeploymentUpdate, IndicatorStateStore } from "./state.js";
 
-let systemBusWarningLogged = false;
-
 export interface DeploymentStatusCoordinatorOptions {
   checkDeploymentStatus?: (cancellable: Cancellable) => Promise<DeploymentCheckResult>;
   minCheckIntervalMs?: number;
@@ -114,34 +112,36 @@ export function createDeploymentStatusCoordinator(
   // logind emits PrepareForSleep(false) after resume; do not poll in idle.
   try {
     sleepBus = Gio.DBus.system;
-    sleepSignalId = sleepBus.signal_subscribe("org.freedesktop.login1",
-      "org.freedesktop.login1.Manager", "PrepareForSleep", "/org/freedesktop/login1",
-      null, Gio.DBusSignalFlags.NONE, (_bus, _sender, _path, _iface, _signal, parameters) => {
-        if (!parameters.get_child_value(0).get_boolean())
-          void check();
-      });
   } catch (error: unknown) {
-    if (!systemBusWarningLogged) {
-      systemBusWarningLogged = true;
-      console.warn(`[uupd-indicator] system bus unavailable for deployment notifications: ${getErrorMessage(error)}`);
-    }
+    console.warn(`[uupd-indicator] Could not acquire system bus for deployment notifications: ${getErrorMessage(error)}`);
   }
 
-  // External rpm-ostree operations can change deployment state without uupd.
-  // Subscribe without activating the daemon or polling. bootc-only external
-  // changes still rely on menu, resume and uupd completion refreshes.
-  try {
-    sleepBus ??= Gio.DBus.system;
-    deploymentSignalId = sleepBus.signal_subscribe("org.projectatomic.rpmostree1",
-      "org.freedesktop.DBus.Properties", "PropertiesChanged", "/org/projectatomic/rpmostree1/Sysroot",
-      "org.projectatomic.rpmostree1.Sysroot", Gio.DBusSignalFlags.NONE,
-      (_bus, _sender, _path, _iface, _signal, parameters) => {
-        if (hasDeploymentChange(parameters))
-          void check();
-      });
-  } catch (error: unknown) {
-    if (!systemBusWarningLogged)
-      console.warn(`[uupd-indicator] system bus unavailable for deployment notifications: ${getErrorMessage(error)}`);
+  if (sleepBus) {
+    try {
+      sleepSignalId = sleepBus.signal_subscribe("org.freedesktop.login1",
+        "org.freedesktop.login1.Manager", "PrepareForSleep", "/org/freedesktop/login1",
+        null, Gio.DBusSignalFlags.NONE, (_bus, _sender, _path, _iface, _signal, parameters) => {
+          if (!parameters.get_child_value(0).get_boolean())
+            void check();
+        });
+    } catch (error: unknown) {
+      console.warn(`[uupd-indicator] Could not subscribe to logind resume notifications: ${getErrorMessage(error)}`);
+    }
+
+    // External rpm-ostree operations can change deployment state without uupd.
+    // Subscribe without activating the daemon or polling. bootc-only external
+    // changes still rely on menu, resume and uupd completion refreshes.
+    try {
+      deploymentSignalId = sleepBus.signal_subscribe("org.projectatomic.rpmostree1",
+        "org.freedesktop.DBus.Properties", "PropertiesChanged", "/org/projectatomic/rpmostree1/Sysroot",
+        "org.projectatomic.rpmostree1.Sysroot", Gio.DBusSignalFlags.NONE,
+        (_bus, _sender, _path, _iface, _signal, parameters) => {
+          if (hasDeploymentChange(parameters))
+            void check();
+        });
+    } catch (error: unknown) {
+      console.warn(`[uupd-indicator] Could not subscribe to rpm-ostree deployment notifications: ${getErrorMessage(error)}`);
+    }
   }
 
   void check();
