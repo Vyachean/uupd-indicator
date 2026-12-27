@@ -2,6 +2,7 @@ import Gio from "gi://Gio";
 import GLib from "gi://GLib";
 
 import { createSystemdState, type IndicatorStateStore } from "./state.js";
+import { RepeatedDiagnosticLogger } from "./diagnostics.js";
 
 const DBUS_NAME = "org.freedesktop.systemd1";
 const DBUS_SERVICE_PATH = "/org/freedesktop/systemd1/unit/uupd_2eservice";
@@ -85,6 +86,7 @@ export class SystemdUupdStateProvider {
   private _pending: number;
   private _retryId: number;
   private _retryDelay: number;
+  private readonly _diagnostics = new RepeatedDiagnosticLogger();
 
   constructor(private readonly store: IndicatorStateStore) {
     this._destroyed = false;
@@ -122,6 +124,8 @@ export class SystemdUupdStateProvider {
               return;
             }
             this._bus = bus;
+            this._diagnostics.recovered("systemd connection unavailable");
+            this._diagnostics.recovered("systemd bus unavailable");
             bus.set_exit_on_close(false);
             this._closedId = bus.connect("closed", () => {
               this._detach();
@@ -146,33 +150,42 @@ export class SystemdUupdStateProvider {
                 this._pending = 0;
                 this._clearSystemdState();
               });
-            this._signalIds.push(bus.signal_subscribe(DBUS_NAME, MANAGER, null, MANAGER_PATH,
-              null, Gio.DBusSignalFlags.NONE, (_bus, _sender, _path, _iface, signal, parameters) => {
-                if (signal === "UnitFilesChanged" || (signal === "Reloading" && !parameters.get_child_value(0).get_boolean()))
-                  this._refresh();
-                else if (signal === "UnitNew" || signal === "UnitRemoved") {
-                  const unit = parameters.get_child_value(0).get_string()[0];
-                  if (unit === "uupd.timer")
-                    this._refresh(TIMER);
-                  else if (unit === "uupd.service")
-                    this._refresh(SERVICE);
-                }
-              }));
+            const onManagerSignal = (
+              _connection: Gio.DBusConnection, _sender: string | null, _path: string, _iface: string,
+              signal: string, parameters: GLib.Variant,
+            ) => {
+              if (signal === "UnitFilesChanged"
+                  || (signal === "Reloading" && !parameters.get_child_value(0).get_boolean())) {
+                this._refresh();
+              } else if (signal === "UnitNew" || signal === "UnitRemoved") {
+                const unit = parameters.get_child_value(0).get_string()[0];
+                if (unit === "uupd.timer")
+                  this._refresh(TIMER);
+                else if (unit === "uupd.service")
+                  this._refresh(SERVICE);
+              }
+            };
+            this._signalIds.push(bus.signal_subscribe(
+              DBUS_NAME, MANAGER, null, MANAGER_PATH, null, Gio.DBusSignalFlags.NONE, onManagerSignal,
+            ));
             for (const path of [DBUS_SERVICE_PATH, DBUS_TIMER_PATH]) {
-              this._signalIds.push(bus.signal_subscribe(DBUS_NAME, PROPERTIES, "PropertiesChanged",
-                path, null, Gio.DBusSignalFlags.NONE, () => this._refresh(path === DBUS_TIMER_PATH ? TIMER : SERVICE)));
+              const units = path === DBUS_TIMER_PATH ? TIMER : SERVICE;
+              this._signalIds.push(bus.signal_subscribe(
+                DBUS_NAME, PROPERTIES, "PropertiesChanged", path, null,
+                Gio.DBusSignalFlags.NONE, () => this._refresh(units),
+              ));
             }
           } catch (error: unknown) {
             if (!this._destroyed && this._initCancellable === cancellable) {
               this._detach();
-              console.warn(`[uupd-indicator] systemd connection unavailable: ${errorMessage(error)}`);
+              this._diagnostics.warn("systemd connection unavailable", errorMessage(error));
               this._retry();
             }
           }
         });
     } catch (error: unknown) {
       this._detach();
-      console.warn(`[uupd-indicator] systemd bus unavailable: ${errorMessage(error)}`);
+      this._diagnostics.warn("systemd bus unavailable", errorMessage(error));
       this._retry();
     }
   }
@@ -277,6 +290,7 @@ export class SystemdUupdStateProvider {
         if (!current())
           return;
         this._subscribed = true;
+        this._diagnostics.recovered("systemd subscription failed");
       }
       // Read only the affected unit. Structural changes and reconnects refresh both.
       const readTimer = async () => {
@@ -328,7 +342,7 @@ export class SystemdUupdStateProvider {
     } catch (error: unknown) {
       if (current()) {
         this._clearSystemdState();
-        console.warn(`[uupd-indicator] systemd subscription failed: ${errorMessage(error)}`);
+        this._diagnostics.warn("systemd subscription failed", errorMessage(error));
         this._retry();
       }
     } finally {

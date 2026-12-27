@@ -6,6 +6,7 @@ import {
   hasDeploymentChange,
   createDeploymentStatusCoordinator,
 } from "../src/lib/deploymentStatusCoordinator.js";
+import type { SystemBusAcquirer, SystemBusConnection } from "../src/lib/deploymentStatusCoordinator.js";
 
 
 function flushMicrotasks() {
@@ -36,6 +37,8 @@ class TestProvider extends IndicatorStateStore {
 function createProvider(): TestProvider {
   return new TestProvider();
 }
+
+const unavailableSystemBus: SystemBusAcquirer = (_cancellable, callback) => callback(null, new Error("bus offline"));
 
 // --- Test 0: systemd restart delay is not completion or update work ---
 {
@@ -265,4 +268,98 @@ const signal = (changed: Record<string, GLib.Variant>, invalidated: string[] = [
   coordinator.destroy();
   await new Promise<void>(resolve => { setTimeout(resolve, 180); });
   assert(count === 2, "Destroy must cancel scheduled refresh");
+}
+
+// Repeated deployment probe failures are deduplicated per coordinator, with
+// changed causes logged and a successful probe opening the recovery boundary.
+{
+  const provider = createProvider();
+  let outcome: "fixed" | "different" | "success" = "fixed";
+  const warnings: string[] = [];
+  const probeWarnings = () => warnings.filter(message => message.includes("Deployment status check error"));
+  const coordinator = createDeploymentStatusCoordinator(provider, {
+    minCheckIntervalMs: 0,
+    warn: message => warnings.push(message),
+    checkDeploymentStatus: async () => {
+      if (outcome !== "success")
+        throw new Error(outcome === "fixed" ? "same failure" : "new failure");
+      return { status: "clean", source: "bootc", checkedAt: 1 };
+    },
+  });
+  try {
+    await flushMicrotasks();
+    coordinator.refresh();
+    await flushMicrotasks();
+    assert(probeWarnings().length === 1, "Identical persistent probe failures should log once");
+    outcome = "different";
+    coordinator.refresh();
+    await flushMicrotasks();
+    assert(probeWarnings().length === 2, "A different probe failure should be logged");
+    outcome = "success";
+    coordinator.refresh();
+    await flushMicrotasks();
+    outcome = "fixed";
+    coordinator.refresh();
+    await flushMicrotasks();
+    assert(probeWarnings().length === 3, "A failure after successful recovery should be logged again");
+  } finally {
+    coordinator.destroy();
+  }
+}
+
+// Async system-bus completion installs both independent notifications. A late
+// completion after destroy must not register either subscription.
+{
+  const acquireCapture: { callback: ((bus: SystemBusConnection | null, error?: unknown) => void) | null } = { callback: null };
+  const acquire: SystemBusAcquirer = (_cancellable, callback) => { acquireCapture.callback = callback; };
+  const provider = createProvider();
+  const coordinator = createDeploymentStatusCoordinator(provider, {
+    minCheckIntervalMs: 0,
+    acquireSystemBus: acquire,
+    checkDeploymentStatus: async () => ({ status: "clean", source: "bootc", checkedAt: 1 }),
+  });
+  let subscribed = 0;
+  let unsubscribed = 0;
+  const connection: SystemBusConnection = {
+    signal_subscribe: () => ++subscribed,
+    signal_unsubscribe: () => { unsubscribed++; },
+  };
+  const finishAcquire = requireValue(acquireCapture.callback, "Expected pending bus acquisition callback");
+  finishAcquire(connection);
+  assert(subscribed === 2, "Logind and rpm-ostree subscriptions should register independently");
+  coordinator.destroy();
+  assert(unsubscribed === 2, "Destroy should remove both shared-bus subscriptions");
+
+  const lateCapture: { callback: ((bus: SystemBusConnection | null, error?: unknown) => void) | null } = { callback: null };
+  const lateCancellable: { value: Cancellable | null } = { value: null };
+  const lateCoordinator = createDeploymentStatusCoordinator(createProvider(), {
+    minCheckIntervalMs: 0,
+    acquireSystemBus: (cancellable, callback) => {
+      lateCancellable.value = cancellable;
+      lateCapture.callback = callback;
+    },
+    checkDeploymentStatus: async () => ({ status: "clean", source: "bootc", checkedAt: 1 }),
+  });
+  lateCoordinator.destroy();
+  assert(requireValue(lateCancellable.value, "Expected bus acquisition cancellable").is_cancelled(),
+    "Destroy should cancel pending system bus acquisition");
+  const finishLateAcquire = requireValue(lateCapture.callback, "Expected cancellable pending bus acquisition callback");
+  finishLateAcquire(connection);
+  assert(subscribed === 2, "Late bus completion after destroy must not register subscriptions");
+}
+
+// A bus acquisition failure is optional and does not block the initial probe.
+{
+  let checkCount = 0;
+  const coordinator = createDeploymentStatusCoordinator(createProvider(), {
+    minCheckIntervalMs: 0,
+    acquireSystemBus: unavailableSystemBus,
+    checkDeploymentStatus: async () => {
+      checkCount++;
+      return { status: "clean", source: "bootc", checkedAt: checkCount };
+    },
+  });
+  await flushMicrotasks();
+  assert(checkCount === 1, "Unavailable optional bus must not block the initial deployment probe");
+  coordinator.destroy();
 }

@@ -9,10 +9,23 @@ import {
   type DeploymentCheckResult,
 } from "./deploymentStatusProvider.js";
 import type { DeploymentUpdate, IndicatorStateStore } from "./state.js";
+import { RepeatedDiagnosticLogger } from "./diagnostics.js";
+
+export interface SystemBusConnection {
+  signal_subscribe(...args: Parameters<Gio.DBusConnection["signal_subscribe"]>): number;
+  signal_unsubscribe(id: number): void;
+}
+
+export type SystemBusAcquirer = (
+  cancellable: Gio.Cancellable,
+  callback: (connection: SystemBusConnection | null, error?: unknown) => void,
+) => void;
 
 export interface DeploymentStatusCoordinatorOptions {
   checkDeploymentStatus?: (cancellable: Cancellable) => Promise<DeploymentCheckResult>;
   minCheckIntervalMs?: number;
+  acquireSystemBus?: SystemBusAcquirer;
+  warn?: (message: string) => void;
 }
 
 // Ignore unrelated Sysroot properties; only deployment changes can alter reboot status.
@@ -32,7 +45,7 @@ function getErrorMessage(error: unknown): string {
 
 export function createDeploymentStatusCoordinator(
   store: IndicatorStateStore,
-  { checkDeploymentStatus, minCheckIntervalMs = 5_000 }: DeploymentStatusCoordinatorOptions = {},
+  { checkDeploymentStatus, minCheckIntervalMs = 5_000, acquireSystemBus, warn }: DeploymentStatusCoordinatorOptions = {},
 ): { destroy(): void; refresh(): void } {
   let destroyed = false;
   let pendingCheck = false;
@@ -45,7 +58,9 @@ export function createDeploymentStatusCoordinator(
   let activeCancellable: Cancellable | null = null;
   let sleepSignalId = 0;
   let deploymentSignalId = 0;
-  let sleepBus: Gio.DBusConnection | null = null;
+  let sleepBus: SystemBusConnection | null = null;
+  const busCancellable = new Gio.Cancellable();
+  const diagnostics = new RepeatedDiagnosticLogger(warn);
 
   function isCurrentCheck(cancellable: Cancellable): boolean {
     return !destroyed && activeCancellable === cancellable;
@@ -86,10 +101,12 @@ export function createDeploymentStatusCoordinator(
       if (isCurrentCheck(cancellable)
           && !cancellable.is_cancelled())
         store.updateDeploymentStatus(result);
+      if (isCurrentCheck(cancellable) && !cancellable.is_cancelled())
+        diagnostics.recovered("Deployment status check error");
     } catch (error: unknown) {
       if (!cancellable.is_cancelled() && isCurrentCheck(cancellable)) {
         clearDeploymentStatus(store);
-        console.warn(`[uupd-indicator] Deployment status check error: ${getErrorMessage(error)}`);
+        diagnostics.warn("Deployment status check error", getErrorMessage(error));
       }
     } finally {
       if (activeCancellable === cancellable)
@@ -109,39 +126,76 @@ export function createDeploymentStatusCoordinator(
     prevServiceBusy = serviceBusy;
   });
 
-  // logind emits PrepareForSleep(false) after resume; do not poll in idle.
-  try {
-    sleepBus = Gio.DBus.system;
-  } catch (error: unknown) {
-    console.warn(`[uupd-indicator] Could not acquire system bus for deployment notifications: ${getErrorMessage(error)}`);
-  }
-
-  if (sleepBus) {
+  function registerSubscriptions(bus: SystemBusConnection): void {
+    if (destroyed || busCancellable.is_cancelled())
+      return;
+    sleepBus = bus;
     try {
-      sleepSignalId = sleepBus.signal_subscribe("org.freedesktop.login1",
-        "org.freedesktop.login1.Manager", "PrepareForSleep", "/org/freedesktop/login1",
-        null, Gio.DBusSignalFlags.NONE, (_bus, _sender, _path, _iface, _signal, parameters) => {
-          if (!parameters.get_child_value(0).get_boolean())
-            void check();
-        });
+      const onResume = (
+        _connection: Gio.DBusConnection, _sender: string | null, _path: string, _iface: string,
+        _signal: string, parameters: GLib.Variant,
+      ) => {
+        if (!parameters.get_child_value(0).get_boolean())
+          void check();
+      };
+      const loginName = "org.freedesktop.login1";
+      const loginManager = "org.freedesktop.login1.Manager";
+      const sleepPath = "/org/freedesktop/login1";
+      sleepSignalId = bus.signal_subscribe(loginName, loginManager, "PrepareForSleep",
+        sleepPath, null, Gio.DBusSignalFlags.NONE, onResume);
     } catch (error: unknown) {
-      console.warn(`[uupd-indicator] Could not subscribe to logind resume notifications: ${getErrorMessage(error)}`);
+      diagnostics.warn("Could not subscribe to logind resume notifications", getErrorMessage(error));
     }
+    if (sleepSignalId)
+      diagnostics.recovered("Could not subscribe to logind resume notifications");
 
     // External rpm-ostree operations can change deployment state without uupd.
     // Subscribe without activating the daemon or polling. bootc-only external
     // changes still rely on menu, resume and uupd completion refreshes.
     try {
-      deploymentSignalId = sleepBus.signal_subscribe("org.projectatomic.rpmostree1",
-        "org.freedesktop.DBus.Properties", "PropertiesChanged", "/org/projectatomic/rpmostree1/Sysroot",
-        "org.projectatomic.rpmostree1.Sysroot", Gio.DBusSignalFlags.NONE,
-        (_bus, _sender, _path, _iface, _signal, parameters) => {
-          if (hasDeploymentChange(parameters))
-            void check();
-        });
+      const onDeploymentChange = (
+        _connection: Gio.DBusConnection, _sender: string | null, _path: string, _iface: string,
+        _signal: string, parameters: GLib.Variant,
+      ) => {
+        if (hasDeploymentChange(parameters))
+          void check();
+      };
+      const rpmOstreeName = "org.projectatomic.rpmostree1";
+      const propertiesInterface = "org.freedesktop.DBus.Properties";
+      const sysrootPath = "/org/projectatomic/rpmostree1/Sysroot";
+      const sysrootInterface = "org.projectatomic.rpmostree1.Sysroot";
+      deploymentSignalId = bus.signal_subscribe(rpmOstreeName, propertiesInterface, "PropertiesChanged",
+        sysrootPath, sysrootInterface, Gio.DBusSignalFlags.NONE, onDeploymentChange);
     } catch (error: unknown) {
-      console.warn(`[uupd-indicator] Could not subscribe to rpm-ostree deployment notifications: ${getErrorMessage(error)}`);
+      diagnostics.warn("Could not subscribe to rpm-ostree deployment notifications", getErrorMessage(error));
     }
+    if (deploymentSignalId)
+      diagnostics.recovered("Could not subscribe to rpm-ostree deployment notifications");
+  }
+
+  // logind emits PrepareForSleep(false) after resume; do not poll in idle.
+  const getSystemBus = acquireSystemBus ?? ((cancellable, callback) => {
+    Gio.bus_get(Gio.BusType.SYSTEM, cancellable, (_source, result) => {
+      try {
+        callback(Gio.bus_get_finish(result));
+      } catch (error: unknown) {
+        callback(null, error);
+      }
+    });
+  });
+  try {
+    getSystemBus(busCancellable, (bus, error) => {
+      if (destroyed || busCancellable.is_cancelled())
+        return;
+      if (!bus) {
+        diagnostics.warn("Could not acquire system bus for deployment notifications", getErrorMessage(error));
+        return;
+      }
+      diagnostics.recovered("Could not acquire system bus for deployment notifications");
+      registerSubscriptions(bus);
+    });
+  } catch (error: unknown) {
+    diagnostics.warn("Could not acquire system bus for deployment notifications", getErrorMessage(error));
   }
 
   void check();
@@ -154,6 +208,7 @@ export function createDeploymentStatusCoordinator(
       cancelScheduledRefresh();
       activeCancellable?.cancel();
       activeCancellable = null;
+      busCancellable.cancel();
       if (sleepSignalId && sleepBus)
         sleepBus.signal_unsubscribe(sleepSignalId);
       if (deploymentSignalId && sleepBus)
