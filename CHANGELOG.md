@@ -1,5 +1,11 @@
 # Changelog
 
+## v9 — Test release
+
+- Complete the EGO lifecycle audit: share asynchronous system bus acquisition safely and clean up observers with the extension lifetime.
+- Improve systemd failure diagnostics with bounded distinct errors and recovery reporting.
+- No new user-facing features. Exact #75 required CI and GNOME 51 hosted smoke checks passed; real Bluefin host acceptance remains unverified.
+
 ## v8 — Test release
 
 - Use the settings schema declared in extension metadata.
