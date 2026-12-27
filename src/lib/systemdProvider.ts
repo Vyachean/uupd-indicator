@@ -114,18 +114,20 @@ export class SystemdUupdStateProvider {
       // It reads local bus configuration; connection setup and all systemd calls
       // remain asynchronous and cancellable on the dedicated connection below.
       const address = Gio.dbus_address_get_for_bus_sync(Gio.BusType.SYSTEM, cancellable);
+      this._diagnostics.recovered("systemd bus unavailable");
       Gio.DBusConnection.new_for_address(address,
         Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
         null, cancellable, (_source, result) => {
+          let connected = false;
           try {
             const bus = Gio.DBusConnection.new_for_address_finish(result);
+            connected = true;
             if (this._destroyed || this._initCancellable !== cancellable) {
               closeBus(bus);
               return;
             }
             this._bus = bus;
             this._diagnostics.recovered("systemd connection unavailable");
-            this._diagnostics.recovered("systemd bus unavailable");
             bus.set_exit_on_close(false);
             this._closedId = bus.connect("closed", () => {
               this._detach();
@@ -175,10 +177,14 @@ export class SystemdUupdStateProvider {
                 Gio.DBusSignalFlags.NONE, () => this._refresh(units),
               ));
             }
+            this._diagnostics.recovered("systemd subscriptions unavailable");
           } catch (error: unknown) {
             if (!this._destroyed && this._initCancellable === cancellable) {
               this._detach();
-              this._diagnostics.warn("systemd connection unavailable", errorMessage(error));
+              const operation = connected
+                ? "systemd subscriptions unavailable"
+                : "systemd connection unavailable";
+              this._diagnostics.warn(operation, errorMessage(error));
               this._retry();
             }
           }

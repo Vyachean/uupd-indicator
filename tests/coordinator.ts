@@ -7,6 +7,7 @@ import {
   createDeploymentStatusCoordinator,
 } from "../src/lib/deploymentStatusCoordinator.js";
 import type { SystemBusAcquirer, SystemBusConnection } from "../src/lib/deploymentStatusCoordinator.js";
+import { RepeatedDiagnosticLogger } from "../src/lib/diagnostics.js";
 
 
 function flushMicrotasks() {
@@ -39,6 +40,22 @@ function createProvider(): TestProvider {
 }
 
 const unavailableSystemBus: SystemBusAcquirer = (_cancellable, callback) => callback(null, new Error("bus offline"));
+
+// Diagnostics have a bounded cause set, while recovery opens a fresh set.
+{
+  const messages: string[] = [];
+  const diagnostics = new RepeatedDiagnosticLogger(message => messages.push(message));
+  diagnostics.warn("operation", "org.example.AccessDenied: changing detail one");
+  diagnostics.warn("operation", "org.example.AccessDenied: changing detail two");
+  diagnostics.warn("operation", "org.example.LimitsExceeded: changed cause");
+  diagnostics.warn("operation", "org.example.AccessDenied: alternating cause");
+  diagnostics.warn("operation", "org.example.NoReply: third cause");
+  diagnostics.warn("operation", "org.example.Disconnected: bounded cause budget");
+  assert(messages.length === 4, "Diagnostic cause tracking must suppress repeats and cap distinct causes");
+  diagnostics.recovered("operation");
+  diagnostics.warn("operation", "org.example.AccessDenied: recovered then failed again");
+  assert(messages.length === 5, "A real recovery must allow the next failure to be logged");
+}
 
 // --- Test 0: systemd restart delay is not completion or update work ---
 {
@@ -320,15 +337,18 @@ const signal = (changed: Record<string, GLib.Variant>, invalidated: string[] = [
   });
   let subscribed = 0;
   let unsubscribed = 0;
-  const connection: SystemBusConnection = {
+  let closed = 0;
+  const connection: SystemBusConnection & { close: () => void } = {
     signal_subscribe: () => ++subscribed,
     signal_unsubscribe: () => { unsubscribed++; },
+    close: () => { closed++; },
   };
   const finishAcquire = requireValue(acquireCapture.callback, "Expected pending bus acquisition callback");
   finishAcquire(connection);
   assert(subscribed === 2, "Logind and rpm-ostree subscriptions should register independently");
   coordinator.destroy();
   assert(unsubscribed === 2, "Destroy should remove both shared-bus subscriptions");
+  assert(closed === 0, "Destroy must not close the shared system bus");
 
   const lateCapture: { callback: ((bus: SystemBusConnection | null, error?: unknown) => void) | null } = { callback: null };
   const lateCancellable: { value: Cancellable | null } = { value: null };
@@ -346,6 +366,32 @@ const signal = (changed: Record<string, GLib.Variant>, invalidated: string[] = [
   const finishLateAcquire = requireValue(lateCapture.callback, "Expected cancellable pending bus acquisition callback");
   finishLateAcquire(connection);
   assert(subscribed === 2, "Late bus completion after destroy must not register subscriptions");
+}
+
+// One optional subscription failure must not prevent its independent peer.
+{
+  let attempts = 0;
+  let removals = 0;
+  const warnings: string[] = [];
+  const connection: SystemBusConnection = {
+    signal_subscribe: () => {
+      attempts++;
+      if (attempts === 1)
+        throw new Error("logind subscription unavailable");
+      return 9;
+    },
+    signal_unsubscribe: () => { removals++; },
+  };
+  const coordinator = createDeploymentStatusCoordinator(createProvider(), {
+    minCheckIntervalMs: 0,
+    acquireSystemBus: (_cancellable, callback) => callback(connection),
+    checkDeploymentStatus: async () => ({ status: "clean", source: "bootc", checkedAt: 1 }),
+    warn: message => warnings.push(message),
+  });
+  assert(attempts === 2, "A logind subscription error must not block rpm-ostree subscription setup");
+  assert(warnings.length === 1, "Independent subscription failure should produce one bounded diagnostic");
+  coordinator.destroy();
+  assert(removals === 1, "Destroy should remove the successful independent subscription");
 }
 
 // A bus acquisition failure is optional and does not block the initial probe.
