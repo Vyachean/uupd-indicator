@@ -28,6 +28,12 @@ interface GLibRuntime {
   source_remove(id: number): boolean;
 }
 type GioRuntime = Pick<typeof Gio, "SubprocessFlags" | "Cancellable" | "Subprocess">;
+interface RunCommandOutputOptions {
+  glib?: GLibRuntime;
+  gio?: GioRuntime;
+  commandTimeoutMs?: number;
+  subprocessFactory?: (argv: string[], flags: number) => SubprocessLike;
+}
 
 const COMMAND_TIMEOUT_MS = 10_000;
 const BOOTC_RETRY_USEC = 300_000_000;
@@ -52,19 +58,15 @@ function errorMessage(error: unknown): string {
 export async function runCommandOutput(
   argv: string[],
   cancellable: Cancellable | null = null,
-  {
+  options: RunCommandOutputOptions = {},
+): Promise<string> {
+  const {
     glib = GLib,
     gio = Gio,
     commandTimeoutMs = COMMAND_TIMEOUT_MS,
     subprocessFactory = (subprocessArgv: string[], flags: number): SubprocessLike =>
       gio.Subprocess.new(subprocessArgv, flags),
-  }: {
-    glib?: GLibRuntime;
-    gio?: GioRuntime;
-    commandTimeoutMs?: number;
-    subprocessFactory?: (argv: string[], flags: number) => SubprocessLike;
-  } = {},
-): Promise<string> {
+  } = options;
   const commandCancellable = cancellable ?? new gio.Cancellable();
 
   if (isCancelled(commandCancellable))
@@ -215,17 +217,12 @@ export function readRpmOstreeDeployments(cancellable: Cancellable | null): Promi
     Gio.bus_get(Gio.BusType.SYSTEM, cancellable, (_source, busResult) => {
       try {
         const bus = Gio.bus_get_finish(busResult);
-        bus.call(
-          "org.projectatomic.rpmostree1",
-          "/org/projectatomic/rpmostree1/Sysroot",
-          "org.freedesktop.DBus.Properties",
-          "Get",
-          new GLib.Variant("(ss)", ["org.projectatomic.rpmostree1.Sysroot", "Deployments"]),
-          new GLib.VariantType("(v)"),
-          Gio.DBusCallFlags.NONE,
-          COMMAND_TIMEOUT_MS,
-          cancellable,
-          (_connection, result) => {
+        const property = new GLib.Variant("(ss)", ["org.projectatomic.rpmostree1.Sysroot", "Deployments"]);
+        const rpmOstreeName = "org.projectatomic.rpmostree1";
+        const sysrootPath = "/org/projectatomic/rpmostree1/Sysroot";
+        const propertiesInterface = "org.freedesktop.DBus.Properties";
+        const variantReplyType = new GLib.VariantType("(v)");
+        const onPropertyRead = (_connection: Gio.DBusConnection | null, result: Gio.AsyncResult) => {
             try {
               const deployments = bus.call_finish(result).get_child_value(0).get_variant();
               if (deployments.get_type_string() !== "aa{sv}") {
@@ -248,8 +245,9 @@ export function readRpmOstreeDeployments(cancellable: Cancellable | null): Promi
             } catch (error: unknown) {
               reject(error);
             }
-          },
-        );
+        };
+        bus.call(rpmOstreeName, sysrootPath, propertiesInterface, "Get", property, variantReplyType,
+          Gio.DBusCallFlags.NONE, COMMAND_TIMEOUT_MS, cancellable, onPropertyRead);
       } catch (error: unknown) {
         reject(error);
       }
@@ -258,6 +256,14 @@ export function readRpmOstreeDeployments(cancellable: Cancellable | null): Promi
 }
 
 type RunCommandOutput = (argv: string[], cancellable: Cancellable) => Promise<string>;
+interface DeploymentStatusOptions {
+  findProgramInPath?: (command: string) => string | null;
+  runCommandOutputFn?: RunCommandOutput;
+  readRpmOstreeDeploymentsFn?: (cancellable: Cancellable | null) => Promise<unknown>;
+  now?: () => number;
+  monotonicNow?: () => number;
+  bootcRetryState?: BootcRetryState;
+}
 
 async function runProbeCommand(
   argv: string[],
@@ -283,22 +289,14 @@ async function runProbeCommand(
 
 export async function checkDeploymentStatus(
   cancellable: Cancellable | null = null,
-  {
-    findProgramInPath = GLib.find_program_in_path,
-    runCommandOutputFn = runCommandOutput,
-    readRpmOstreeDeploymentsFn = readRpmOstreeDeployments,
-    now = Date.now,
-    monotonicNow = GLib.get_monotonic_time,
-    bootcRetryState = { requiresRoot: false, retryAt: 0 },
-  }: {
-    findProgramInPath?: (command: string) => string | null;
-    runCommandOutputFn?: RunCommandOutput;
-    readRpmOstreeDeploymentsFn?: (cancellable: Cancellable | null) => Promise<unknown>;
-    now?: () => number;
-    monotonicNow?: () => number;
-    bootcRetryState?: BootcRetryState;
-  } = {},
+  options: DeploymentStatusOptions = {},
 ): Promise<DeploymentCheckResult> {
+  const findProgramInPath = options.findProgramInPath ?? GLib.find_program_in_path;
+  const runCommandOutputFn = options.runCommandOutputFn ?? runCommandOutput;
+  const readRpmOstreeDeploymentsFn = options.readRpmOstreeDeploymentsFn ?? readRpmOstreeDeployments;
+  const now = options.now ?? Date.now;
+  const monotonicNow = options.monotonicNow ?? GLib.get_monotonic_time;
+  const bootcRetryState = options.bootcRetryState ?? { requiresRoot: false, retryAt: 0 };
   const checkedAt = now();
   if (isCancelled(cancellable))
     throw createCancellationError();

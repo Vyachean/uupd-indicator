@@ -159,6 +159,8 @@ const registrationIds = registeredObjects.map(([path, interfaceName, properties]
 );
 
 const subscription: { sender: string | null } = { sender: null };
+let subscribeAttempts = 0;
+let subscribeFailuresRemaining = 2;
 let missingService = false;
 let failTimerFileRead = false;
 const managerPath = "/org/freedesktop/systemd1";
@@ -167,6 +169,15 @@ registrationIds.push(connection.register_object(managerPath,
   requireValue(nodeInfo.lookup_interface(managerIface), "Mock interface must exist"),
   (_conn: Gio.DBusConnection, sender: string, _path: string, _iface: string, method: string, args: GLib.Variant, invocation: Gio.DBusMethodInvocation) => {
     if (method === "Subscribe") {
+      subscribeAttempts++;
+      if (subscribeFailuresRemaining > 0) {
+        const errorName = subscribeFailuresRemaining === 2
+          ? "org.freedesktop.DBus.Error.LimitsExceeded"
+          : "org.freedesktop.DBus.Error.AccessDenied";
+        subscribeFailuresRemaining--;
+        invocation.return_dbus_error(errorName, `retry test failure ${subscribeFailuresRemaining}`);
+        return;
+      }
       subscription.sender = sender;
       invocation.return_value(new GLib.Variant("()", []));
     } else if (method === "GetUnitFileState") {
@@ -227,6 +238,9 @@ try {
 
         && state.serviceInactiveEnterTimestamp === 500_000;
     }, "the Bluefin baseline Unit, Timer, and Service properties to reach the extension state provider");
+
+    assert(subscribeAttempts === 3, "Provider should retry two changed Subscribe errors and recover on the third attempt");
+    assert(!connection.is_closed(), "Provider retries and cleanup must not close the shared fixture bus");
 
     assert(
       deriveIndicatorState(store.getState()).mode === "hidden",
@@ -359,6 +373,7 @@ try {
     console.info("Systemd adapter D-Bus integration checks passed");
   } finally {
     provider.destroy();
+    assert(!connection.is_closed(), "Destroying the provider must leave the shared fixture bus open");
   }
 } finally {
   for (const registrationId of registrationIds)
