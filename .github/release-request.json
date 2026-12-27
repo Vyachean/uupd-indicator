@@ -1,5 +1,7 @@
 {
-  "mode": "prerelease",
+  "mode": "promote",
   "publish": true,
-  "tag": "v9"
+  "review_acceptance": true,
+  "tag": "v9",
+  "accepted_sha256": "02912f063810c5da2c7a6273154a6ea66916fd90c1c1214cc9cfdc7ed5d89d79"
 }
